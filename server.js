@@ -6,7 +6,6 @@ const path = require('path');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
-
 app.use(express.static(path.join(__dirname, 'public')));
 
 const rooms = new Map();
@@ -18,7 +17,6 @@ function genCode() {
   for (let i = 0; i < 6; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   return c;
 }
-
 function roomSummary(r) {
   return {
     code: r.code, game: r.game, mode: r.mode, items: !!r.items,
@@ -28,17 +26,14 @@ function roomSummary(r) {
     })),
   };
 }
-
 function lobbyList() {
   return [...rooms.values()].filter(r => r.state === 'waiting').map(roomSummary);
 }
-
 function broadcastLobby() { io.emit('lobby:update', lobbyList()); }
 function broadcastRoom(code) {
   const room = rooms.get(code);
   if (room) io.to(code).emit('room:update', roomSummary(room));
 }
-
 function checkBattleRoyaleEnd(room) {
   if (room.state !== 'playing') return;
   const alive = [...room.players.values()].filter(p => p.alive && !p.disconnected);
@@ -57,12 +52,13 @@ io.on('connection', (socket) => {
   socket.on('lobby:list', () => socket.emit('lobby:update', lobbyList()));
   socket.on('ping-check', (cb) => { if (typeof cb === 'function') cb(); });
 
-  socket.on('room:create', ({ name, game, mode, maxPlayers, items, clientId }, cb) => {
+  socket.on('room:create', ({ name, game, mode, maxPlayers, items, options, clientId }, cb) => {
     let code;
     do { code = genCode(); } while (rooms.has(code));
     const cid = clientId || socket.id;
     const room = {
-      code, game: game || 'tetris', mode: mode || 'duel', items: !!items,
+      code, game: game || 'tetris', mode: mode || 'duel',
+      items: !!items, options: options || {},
       maxPlayers: maxPlayers || 2, state: 'waiting', hostId: socket.id,
       players: new Map([[socket.id, {
         id: socket.id, clientId: cid, name: name || 'Anónimo',
@@ -91,8 +87,7 @@ io.on('connection', (socket) => {
     socket.data.roomCode = code;
     socket.data.clientId = cid;
     cb({ ok: true, room: roomSummary(room) });
-    broadcastLobby();
-    broadcastRoom(code);
+    broadcastLobby(); broadcastRoom(code);
   });
 
   socket.on('room:rejoin', ({ code, clientId }, cb) => {
@@ -104,15 +99,10 @@ io.on('connection', (socket) => {
     }
     if (!player) return cb({ ok: false, error: 'No estás en esta sala' });
     if (player.disconnectTimer) { clearTimeout(player.disconnectTimer); player.disconnectTimer = null; }
-    if (playerKey !== socket.id) {
-      room.players.delete(playerKey);
-      room.players.set(socket.id, player);
-    }
-    player.id = socket.id;
-    player.disconnected = false;
+    if (playerKey !== socket.id) { room.players.delete(playerKey); room.players.set(socket.id, player); }
+    player.id = socket.id; player.disconnected = false;
     socket.join(code);
-    socket.data.roomCode = code;
-    socket.data.clientId = clientId;
+    socket.data.roomCode = code; socket.data.clientId = clientId;
     cb({ ok: true, room: roomSummary(room) });
     broadcastRoom(code);
     socket.to(code).emit('game:player-rejoined', { playerId: socket.id, name: player.name });
@@ -132,6 +122,7 @@ io.on('connection', (socket) => {
       for (const pl of room.players.values()) pl.alive = true;
       io.to(code).emit('game:start', {
         game: room.game, mode: room.mode, items: room.items,
+        options: room.options || {},
         players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, alive: p.alive })),
       });
       broadcastLobby();
@@ -144,8 +135,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     room.state = 'waiting';
     for (const p of room.players.values()) { p.ready = false; p.alive = true; }
-    broadcastRoom(code);
-    broadcastLobby();
+    broadcastRoom(code); broadcastLobby();
     io.to(code).emit('room:rematch-go');
   });
 
@@ -153,9 +143,8 @@ io.on('connection', (socket) => {
     const room = rooms.get(code);
     if (!room) return;
     room.players.delete(socketId);
-    if (room.players.size === 0) {
-      rooms.delete(code);
-    } else {
+    if (room.players.size === 0) rooms.delete(code);
+    else {
       if (room.hostId === socketId) room.hostId = [...room.players.keys()][0];
       if (room.state === 'playing') {
         io.to(code).emit('game:player-left', { playerId: socketId });
@@ -198,9 +187,7 @@ io.on('connection', (socket) => {
           checkBattleRoyaleEnd(room);
         }
       }, DISCONNECT_GRACE_MS);
-    } else {
-      cleanupPlayer(code, socket.id);
-    }
+    } else cleanupPlayer(code, socket.id);
     socket.data.roomCode = null;
   });
 
@@ -211,21 +198,17 @@ io.on('connection', (socket) => {
     if (!room) return;
     let lines = payload, targetId = null, holes = 1;
     if (typeof payload === 'object' && payload !== null) {
-      lines = payload.lines || 0;
-      targetId = payload.targetId || null;
-      holes = payload.holes || 1;
+      lines = payload.lines || 0; targetId = payload.targetId || null; holes = payload.holes || 1;
     }
     if (targetId) {
       const target = room.players.get(targetId);
-      if (target && target.alive && !target.disconnected && target.id !== socket.id) {
+      if (target && target.alive && !target.disconnected && target.id !== socket.id)
         io.to(targetId).emit('game:garbage', { fromId: socket.id, lines, holes });
-      }
       return;
     }
     for (const pl of room.players.values()) {
-      if (pl.id !== socket.id && pl.alive && !pl.disconnected) {
+      if (pl.id !== socket.id && pl.alive && !pl.disconnected)
         io.to(pl.id).emit('game:garbage', { fromId: socket.id, lines, holes });
-      }
     }
   });
 
@@ -242,9 +225,7 @@ io.on('connection', (socket) => {
       if (!rivals.length) return;
       target = rivals[0];
     }
-    io.to(target.id).emit('game:item-effect', {
-      type: item, fromId: socket.id, fromName: sender.name,
-    });
+    io.to(target.id).emit('game:item-effect', { type: item, fromId: socket.id, fromName: sender.name });
     socket.emit('game:item-sent', { type: item, targetName: target.name });
   });
 
