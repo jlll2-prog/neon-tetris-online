@@ -281,7 +281,7 @@ window.GameModules.pubble = {
       currentColor = nextColor;
       nextColor = randColor();
       drawNext();
-      shotCooldown = 8;
+      shotCooldown = 0.08;
     }
 
     function drawNext() {
