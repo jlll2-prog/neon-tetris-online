@@ -48,7 +48,9 @@
 
   <div class="screen hidden" id="room-screen">
     <div class="room-header">
-      <h2>Sala <span id="room-code">──────</span></h2>
+      <h2>Sala <span id="room-code">──────</span>
+        <button id="copy-code-btn" class="btn-copy" title="Copiar código">📋</button>
+      </h2>
       <span id="room-mode-label">Duelo</span>
     </div>
     <div id="room-players"></div>
@@ -74,43 +76,61 @@
           <div class="stat-row"><span>PUNTOS</span><span id="my-score">0</span></div>
           <div class="stat-row"><span>LÍNEAS</span><span id="my-lines">0</span></div>
           <div class="stat-row"><span>NIVEL</span><span id="my-level">1</span></div>
+          <div class="stat-row"><span>PING</span><span id="ping-display">--</span></div>
+        </div>
+        <div class="side-block emote-block">
+          <div class="side-label">EMOTES</div>
+          <div class="emote-bar">
+            <button class="emote-btn" data-msg="¡GG!">GG</button>
+            <button class="emote-btn" data-msg="👏">👏</button>
+            <button class="emote-btn" data-msg="😂">😂</button>
+            <button class="emote-btn" data-msg="😱">😱</button>
+            <button class="emote-btn" data-msg="🔥">🔥</button>
+          </div>
         </div>
         <div id="effects-box" class="effects-box"></div>
+        <button id="pause-btn" class="btn-pause-side" title="Pausa (P)">⏸ Pausa</button>
       </aside>
 
       <div class="board-wrap">
         <div class="board-title"><span id="my-name">Tú</span></div>
-        <div class="board-canvas-wrap">
+        <div class="board-canvas-wrap" id="board-wrap-el">
           <canvas id="my-board-canvas"></canvas>
-          <div id="incoming-garbage" class="incoming-garbage hidden"></div>
+          <div id="incoming-garbage" class="incoming-garbage hidden">
+            <div class="garbage-bar"><div class="garbage-fill"></div></div>
+            <div class="garbage-text">⚠️ +0 basura entrante</div>
+          </div>
           <div id="eliminated-overlay" class="eliminated-overlay hidden">💀 ELIMINADO</div>
           <div id="countdown-overlay" class="countdown-overlay hidden"></div>
+          <div id="reconnect-overlay" class="reconnect-overlay hidden">
+            <div class="reconnect-box">
+              <div class="reconnect-spinner"></div>
+              <div class="reconnect-text">RECONECTANDO...</div>
+            </div>
+          </div>
+          <div id="pause-overlay" class="pause-overlay hidden">
+            <div class="pause-box">
+              <div class="pause-title">⏸ PAUSA</div>
+              <div class="pause-hint">Pulsa P para continuar</div>
+            </div>
+          </div>
         </div>
         <div id="target-row" class="target-row hidden"></div>
         <div id="magic-bar" class="magic-bar hidden">
           <div class="item-slot empty" data-slot="0">
-            <span class="slot-key">1</span>
-            <span class="slot-type"></span>
-            <span class="slot-icon">·</span>
-            <span class="slot-name"></span>
-            <span class="slot-desc"></span>
+            <span class="slot-key">1</span><span class="slot-type"></span>
+            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
           </div>
           <div class="item-slot empty" data-slot="1">
-            <span class="slot-key">2</span>
-            <span class="slot-type"></span>
-            <span class="slot-icon">·</span>
-            <span class="slot-name"></span>
-            <span class="slot-desc"></span>
+            <span class="slot-key">2</span><span class="slot-type"></span>
+            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
           </div>
           <div class="item-slot empty" data-slot="2">
-            <span class="slot-key">3</span>
-            <span class="slot-type"></span>
-            <span class="slot-icon">·</span>
-            <span class="slot-name"></span>
-            <span class="slot-desc"></span>
+            <span class="slot-key">3</span><span class="slot-type"></span>
+            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
           </div>
         </div>
-        <div class="my-controls-hint desktop-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · 1/2/3 objetos · Tab objetivo</div>
+        <div class="my-controls-hint desktop-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · P pausa · 1/2/3 objetos · Tab objetivo</div>
         <div class="my-controls-hint mobile-hint">Elige objetivo arriba y toca 1/2/3 para atacar</div>
         <div id="mobile-controls" class="mobile-controls">
           <button id="btn-left" class="mbtn">◀</button>
@@ -127,6 +147,7 @@
   </div>
 
 </div>
+<div id="gameover-root"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="client.js"></script>
 </body>
