@@ -21,7 +21,8 @@ function genCode() {
 
 function roomSummary(r) {
   return {
-    code: r.code, mode: r.mode, items: !!r.items, maxPlayers: r.maxPlayers, state: r.state,
+    code: r.code, game: r.game, mode: r.mode, items: !!r.items,
+    maxPlayers: r.maxPlayers, state: r.state,
     players: [...r.players.values()].map(p => ({
       id: p.id, name: p.name, ready: p.ready, alive: p.alive, disconnected: !!p.disconnected
     })),
@@ -53,17 +54,16 @@ function checkBattleRoyaleEnd(room) {
 
 io.on('connection', (socket) => {
   socket.emit('lobby:update', lobbyList());
-
   socket.on('lobby:list', () => socket.emit('lobby:update', lobbyList()));
   socket.on('ping-check', (cb) => { if (typeof cb === 'function') cb(); });
 
-  socket.on('room:create', ({ name, mode, maxPlayers, items, clientId }, cb) => {
+  socket.on('room:create', ({ name, game, mode, maxPlayers, items, clientId }, cb) => {
     let code;
     do { code = genCode(); } while (rooms.has(code));
     const cid = clientId || socket.id;
     const room = {
-      code, mode: mode || 'duel', items: !!items, maxPlayers: maxPlayers || 2,
-      state: 'waiting', hostId: socket.id,
+      code, game: game || 'tetris', mode: mode || 'duel', items: !!items,
+      maxPlayers: maxPlayers || 2, state: 'waiting', hostId: socket.id,
       players: new Map([[socket.id, {
         id: socket.id, clientId: cid, name: name || 'Anónimo',
         ready: false, alive: true, disconnected: false, disconnectTimer: null
@@ -113,7 +113,7 @@ io.on('connection', (socket) => {
     socket.join(code);
     socket.data.roomCode = code;
     socket.data.clientId = clientId;
-    cb({ ok: true, room: roomSummary(room), player: { id: player.id, name: player.name, alive: player.alive } });
+    cb({ ok: true, room: roomSummary(room) });
     broadcastRoom(code);
     socket.to(code).emit('game:player-rejoined', { playerId: socket.id, name: player.name });
   });
@@ -126,14 +126,12 @@ io.on('connection', (socket) => {
     if (!p) return;
     p.ready = !!ready;
     broadcastRoom(code);
-
     if (room.state === 'waiting' && room.players.size >= 2 &&
-        [...room.players.values()].every(p => p.ready) &&
-        [...room.players.values()].every(p => !p.disconnected)) {
+        [...room.players.values()].every(p => p.ready && !p.disconnected)) {
       room.state = 'playing';
       for (const pl of room.players.values()) pl.alive = true;
       io.to(code).emit('game:start', {
-        mode: room.mode, items: room.items,
+        game: room.game, mode: room.mode, items: room.items,
         players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, alive: p.alive })),
       });
       broadcastLobby();
@@ -154,8 +152,6 @@ io.on('connection', (socket) => {
   function cleanupPlayer(code, socketId) {
     const room = rooms.get(code);
     if (!room) return;
-    const player = room.players.get(socketId);
-    if (!player) return;
     room.players.delete(socketId);
     if (room.players.size === 0) {
       rooms.delete(code);
@@ -190,7 +186,6 @@ io.on('connection', (socket) => {
     if (!room) return;
     const player = room.players.get(socket.id);
     if (!player) return;
-
     if (room.state === 'playing' || room.state === 'finished') {
       player.disconnected = true;
       socket.to(code).emit('game:player-disconnected', { playerId: socket.id, name: player.name });
@@ -260,7 +255,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     const sender = room.players.get(socket.id);
     if (!sender) return;
-    if (typeof msg !== 'string' || msg.length > 30) return;
+    if (typeof msg !== 'string' || msg.length > 200) return;
     io.to(code).emit('game:chat', { fromId: socket.id, fromName: sender.name, message: msg });
   });
 
