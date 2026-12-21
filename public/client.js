@@ -5,7 +5,7 @@ let currentRoom = null;
 let isReady = false;
 let INCOGNITO = false;
 let currentGameModule = null;
-let currentGameMetadata = null;
+let activeGameId = null;
 let disconnected = false;
 
 let CLIENT_ID = localStorage.getItem('portalClientId');
@@ -21,16 +21,27 @@ if (params.get('mobile') === '1') IS_MOBILE = true;
 if (params.get('mobile') === '0') IS_MOBILE = false;
 document.body.classList.toggle('mobile-device', IS_MOBILE);
 
-// ═══ Nombre persistente ═══
+// Audio init en primer gesto
+document.addEventListener('pointerdown', () => {
+  if (window.PortalAudio) window.PortalAudio.init();
+}, { once: true });
+
+// Nombre persistente
 const savedName = localStorage.getItem('portalName') || '';
 if (savedName) $('name-input').value = savedName;
 $('name-input').addEventListener('input', () => {
   localStorage.setItem('portalName', $('name-input').value);
 });
 
-// ═══ Utilidades ═══
 function show(id) {
-  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', s.id !== id));
+  const current = document.querySelector('.screen:not(.hidden)');
+  if (current && current.id === id) return;
+  document.querySelectorAll('.screen').forEach(s => {
+    s.classList.toggle('hidden', s.id !== id);
+    s.classList.remove('animating');
+  });
+  const el = document.getElementById(id);
+  if (el) el.classList.add('animating');
 }
 function toast(msg, type = 'info') {
   const el = document.createElement('div');
@@ -41,11 +52,10 @@ function toast(msg, type = 'info') {
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 3000);
 }
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function escapeAttr(s) { return escapeHtml(s); }
 
-// ═══ Incógnito ═══
+// Incógnito
 function applyIncognito(on) {
   INCOGNITO = !!on;
   document.body.classList.toggle('incognito', INCOGNITO);
@@ -57,11 +67,67 @@ function applyIncognito(on) {
   if (sub) sub.textContent = INCOGNITO ? 'Hoja de cálculo · 3 columnas' : 'Portal de minijuegos retro · Multijugador online';
   const btn = $('incognito-btn');
   btn.textContent = INCOGNITO ? '☀' : '🕶️';
-  if (currentGameModule && currentGameModule.onIncognito) currentGameModule.onIncognito(INCOGNITO);
+  btn.title = INCOGNITO ? 'Volver al modo normal' : 'Modo discreto';
 }
 $('incognito-btn').onclick = () => applyIncognito(!INCOGNITO);
 
-// ═══ Ping ═══
+// Mute global
+function updateMuteButton() {
+  const muted = window.PortalAudio && window.PortalAudio.isMuted();
+  const btn = $('mute-btn');
+  if (btn) { btn.textContent = muted ? '🔇' : '🔊'; btn.title = muted ? 'Activar sonido' : 'Silenciar'; }
+}
+$('mute-btn').onclick = () => {
+  if (!window.PortalAudio) return;
+  window.PortalAudio.setMuted(!window.PortalAudio.isMuted());
+  updateMuteButton();
+  if (!window.PortalAudio.isMuted()) window.PortalAudio.beep(660, 0.05, 'sine', 0.05);
+};
+
+// Help modal
+$('help-btn').onclick = () => {
+  const gameId = activeGameId || $('game-select').value;
+  const game = window.GameModules[gameId];
+  if (!game) { toast('No hay juego seleccionado', 'info'); return; }
+  $('help-title').textContent = `${game.icon} ${game.name} — Controles`;
+  $('help-controls').innerHTML = (game.controls || []).map(c =>
+    `<li><kbd>${escapeHtml(c.key)}</kbd>${escapeHtml(c.desc)}</li>`
+  ).join('');
+  $('help-modal').classList.remove('hidden');
+};
+$('help-close').onclick = () => $('help-modal').classList.add('hidden');
+$('help-modal').onclick = (e) => { if (e.target.id === 'help-modal') $('help-modal').classList.add('hidden'); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('help-modal').classList.contains('hidden')) $('help-modal').classList.add('hidden');
+});
+
+// Stats por juego
+function getGameStats(gameId) {
+  try {
+    const raw = localStorage.getItem('portalStats_' + gameId);
+    return raw ? JSON.parse(raw) : { wins: 0, losses: 0, bestScore: 0, games: 0 };
+  } catch (e) { return { wins: 0, losses: 0, bestScore: 0, games: 0 }; }
+}
+function recordGameEnd(gameId, won, score) {
+  if (!gameId) return;
+  const stats = getGameStats(gameId);
+  stats.games++;
+  if (won) stats.wins++; else stats.losses++;
+  if (score && score > stats.bestScore) stats.bestScore = score;
+  localStorage.setItem('portalStats_' + gameId, JSON.stringify(stats));
+}
+function updateGameStatsDisplay(gameId) {
+  const el = $('game-stats');
+  if (!el || !gameId) return;
+  const stats = getGameStats(gameId);
+  if (stats.games === 0) {
+    el.textContent = 'Aún no has jugado a este juego';
+  } else {
+    el.innerHTML = `📊 <strong>${stats.wins}</strong>W · <strong>${stats.losses}</strong>L · Mejor: <strong>${stats.bestScore}</strong>`;
+  }
+}
+
+// Ping
 setInterval(() => {
   const t = performance.now();
   socket.emit('ping-check', () => {
@@ -71,7 +137,7 @@ setInterval(() => {
   });
 }, 2000);
 
-// ═══ Reconnection ═══
+// Reconnection
 socket.on('disconnect', () => {
   disconnected = true;
   if (currentGameModule && currentGameModule.onDisconnect) currentGameModule.onDisconnect();
@@ -79,6 +145,7 @@ socket.on('disconnect', () => {
 socket.on('connect', () => {
   const was = disconnected;
   disconnected = false;
+  if (window.PortalAudio) window.PortalAudio.init();
   if (was && currentRoom) {
     socket.emit('room:rejoin', { code: currentRoom.code, clientId: CLIENT_ID }, (res) => {
       if (res.ok) {
@@ -86,14 +153,13 @@ socket.on('connect', () => {
         toast('Reconectado', 'success');
       } else {
         toast('No se pudo reconectar', 'error');
-        currentRoom = null;
-        show('lobby-screen');
+        currentRoom = null; show('lobby-screen');
       }
     });
   }
 });
 
-// ═══ Lobby ═══
+// Lobby panel
 function updateCreatePanel() {
   const games = Object.values(window.GameModules);
   const gameSel = $('game-select');
@@ -108,21 +174,26 @@ function refreshModeAndOptions() {
   const gameId = $('game-select').value;
   const game = window.GameModules[gameId];
   if (!game) return;
-  currentGameMetadata = game;
-
   const modeSel = $('mode-select');
   modeSel.innerHTML = game.modes.map(m =>
     `<option value="${m.id}">${m.name}</option>`
   ).join('');
   modeSel.onchange = refreshMaxPlayers;
 
-  $('options-area').innerHTML = (game.options || []).map(o => `
-    <label class="checkbox-row">
+  $('options-area').innerHTML = (game.options || []).map(o => {
+    if (o.type === 'select') {
+      return `<label class="field-label">${escapeHtml(o.name)}</label>
+        <select id="opt-${o.id}">
+          ${o.choices.map(c => `<option value="${escapeHtml(c.value)}" ${c.value === o.default ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}
+        </select>`;
+    }
+    return `<label class="checkbox-row">
       <input type="checkbox" id="opt-${o.id}" ${o.default ? 'checked' : ''} />
-      <span>${o.name}</span>
-    </label>
-  `).join('');
+      <span>${escapeHtml(o.name)}</span>
+    </label>`;
+  }).join('');
 
+  updateGameStatsDisplay(gameId);
   refreshMaxPlayers();
 }
 
@@ -160,17 +231,15 @@ socket.on('lobby:update', rooms => {
     const g = window.GameModules[r.game];
     const gameName = g ? `${g.icon} ${g.name}` : r.game;
     const mode = g ? (g.modes.find(m => m.id === r.mode) || {}).name : r.mode;
-    return `
-      <div class="room-card">
-        <div class="room-info">
-          <div class="room-game">${escapeHtml(gameName)}</div>
-          <div class="room-mode">${escapeHtml(mode || r.mode)}</div>
-          <div class="room-count">${r.players.length}/${r.maxPlayers} jugadores</div>
-        </div>
-        <div class="room-code">${r.code}</div>
-        <button class="btn btn-small" data-code="${r.code}">Unirse</button>
+    return `<div class="room-card">
+      <div class="room-info">
+        <div class="room-game">${escapeHtml(gameName)}</div>
+        <div class="room-mode">${escapeHtml(mode || r.mode)}</div>
+        <div class="room-count">${r.players.length}/${r.maxPlayers} jugadores</div>
       </div>
-    `;
+      <div class="room-code">${r.code}</div>
+      <button class="btn btn-small" data-code="${r.code}">Unirse</button>
+    </div>`;
   }).join('');
   list.querySelectorAll('button').forEach(b => b.onclick = () => joinRoom(b.dataset.code));
 });
@@ -212,8 +281,7 @@ $('copy-code-btn').onclick = () => {
   function fallback() {
     const inp = document.createElement('input');
     inp.value = code;
-    document.body.appendChild(inp);
-    inp.select();
+    document.body.appendChild(inp); inp.select();
     try { document.execCommand('copy'); done(); } catch (e) { toast(code); }
     inp.remove();
   }
@@ -227,21 +295,17 @@ $('create-btn').onclick = () => {
   const options = getSelectedOptions();
   socket.emit('room:create', {
     name, game, mode, maxPlayers,
-    items: !!options.items,
-    options,
-    clientId: CLIENT_ID,
+    items: !!options.items, options, clientId: CLIENT_ID,
   }, res => {
     if (!res.ok) return toast(res.error, 'error');
     enterRoom(res.room);
   });
 };
-
 $('join-btn').onclick = () => {
   const code = $('code-input').value.trim().toUpperCase();
   if (code.length !== 6) return toast('Código de 6 caracteres', 'error');
   joinRoom(code);
 };
-
 function joinRoom(code) {
   const name = $('name-input').value.trim() || 'Anónimo';
   socket.emit('room:join', { code, name, clientId: CLIENT_ID }, res => {
@@ -249,7 +313,6 @@ function joinRoom(code) {
     enterRoom(res.room);
   });
 }
-
 socket.on('room:update', room => { currentRoom = room; renderRoom(room); });
 
 $('ready-btn').onclick = () => {
@@ -258,7 +321,6 @@ $('ready-btn').onclick = () => {
   $('ready-btn').textContent = isReady ? 'CANCELAR LISTO' : 'MARCAR LISTO';
   $('ready-btn').classList.toggle('ready', isReady);
 };
-
 $('leave-btn').onclick = () => {
   socket.emit('room:leave');
   currentRoom = null; isReady = false;
@@ -266,7 +328,7 @@ $('leave-btn').onclick = () => {
   show('lobby-screen');
 };
 
-// ═══ Chat ═══
+// Chat
 function appendChatLine(el, fromName, message) {
   const line = document.createElement('div');
   line.className = 'chat-line';
@@ -274,14 +336,12 @@ function appendChatLine(el, fromName, message) {
   el.appendChild(line);
   el.scrollTop = el.scrollHeight;
 }
-
 function sendChat(inputEl) {
   const msg = inputEl.value.trim();
   if (!msg) return;
   socket.emit('game:chat', msg);
   inputEl.value = '';
 }
-
 $('room-chat-send').onclick = () => sendChat($('room-chat-input'));
 $('room-chat-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); sendChat($('room-chat-input')); }
@@ -292,16 +352,15 @@ $('game-chat-input').addEventListener('keydown', e => {
 });
 
 socket.on('game:chat', ({ fromId, fromName, message }) => {
-  const roomLog = $('room-chat-log');
-  const gameLog = $('game-chat-log');
-  if (!$('room-screen').classList.contains('hidden')) appendChatLine(roomLog, fromName, message);
-  if (!$('game-screen').classList.contains('hidden')) appendChatLine(gameLog, fromName, message);
+  if (!$('room-screen').classList.contains('hidden')) appendChatLine($('room-chat-log'), fromName, message);
+  if (!$('game-screen').classList.contains('hidden')) appendChatLine($('game-chat-log'), fromName, message);
   toast(`💬 ${fromName}: ${message}`, 'info');
 });
 
-// ═══ Game start / end ═══
+// Game start/end
 socket.on('game:start', ({ game, mode, items, players, options }) => {
   const gameId = game || 'tetris';
+  activeGameId = gameId;
   const mod = window.GameModules[gameId];
   if (!mod) { toast('Juego no encontrado: ' + gameId, 'error'); return; }
   show('game-screen');
@@ -309,13 +368,8 @@ socket.on('game:start', ({ game, mode, items, players, options }) => {
   destroyGameModule();
   currentGameModule = mod.mount({
     container: $('game-container'),
-    socket,
-    room: currentRoom,
-    players,
-    myId: socket.id,
-    mode,
-    items,
-    options: options || { items },
+    socket, room: currentRoom, players, myId: socket.id,
+    mode, items, options: options || { items },
     callbacks: {
       onGameOver: (won, score) => showGameOverOverlay(won, score),
       toast,
@@ -329,6 +383,7 @@ function destroyGameModule() {
     try { currentGameModule.destroy(); } catch (e) { console.error(e); }
   }
   currentGameModule = null;
+  activeGameId = null;
   $('game-container').innerHTML = '';
 }
 
@@ -342,7 +397,6 @@ socket.on('room:rematch-go', () => {
   if (currentRoom) renderRoom(currentRoom);
 });
 
-// ═══ Event forwarding to current game module ═══
 const FORWARDED = ['state', 'garbage', 'item-effect', 'item-sent',
   'opponent-over', 'player-left', 'player-disconnected', 'player-rejoined', 'winner'];
 FORWARDED.forEach(ev => {
@@ -354,8 +408,11 @@ FORWARDED.forEach(ev => {
   });
 });
 
-// ═══ Game over overlay ═══
 function showGameOverOverlay(won, score) {
+  if (activeGameId) {
+    recordGameEnd(activeGameId, won, score);
+    updateGameStatsDisplay(activeGameId);
+  }
   hideGameOverOverlay();
   const root = $('gameover-root');
   const ov = document.createElement('div');
@@ -373,12 +430,9 @@ function showGameOverOverlay(won, score) {
     </div>
   `;
   root.appendChild(ov);
-  document.getElementById('rematch-btn').onclick = () => {
-    socket.emit('room:rematch');
-  };
+  document.getElementById('rematch-btn').onclick = () => socket.emit('room:rematch');
   document.getElementById('leave-btn-2').onclick = () => {
-    hideGameOverOverlay();
-    destroyGameModule();
+    hideGameOverOverlay(); destroyGameModule();
     socket.emit('room:leave');
     currentRoom = null; isReady = false;
     show('lobby-screen');
@@ -389,6 +443,6 @@ function hideGameOverOverlay() {
   if (ov) ov.remove();
 }
 
-// ═══ Init ═══
 updateCreatePanel();
+updateMuteButton();
 applyIncognito(localStorage.getItem('incognito') === '1');
