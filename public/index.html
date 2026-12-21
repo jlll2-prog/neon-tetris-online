@@ -25,6 +25,7 @@
         <input id="name-input" placeholder="Tu nombre" maxlength="16" />
         <select id="mode-select">
           <option value="duel">⚔️ Duelo 1v1</option>
+          <option value="royale">👑 Battle Royale</option>
           <option value="coop">🤝 Cooperativo</option>
         </select>
         <select id="max-select">
@@ -32,6 +33,10 @@
           <option value="3">3 jugadores</option>
           <option value="4">4 jugadores</option>
         </select>
+        <label class="checkbox-row">
+          <input type="checkbox" id="items-check" />
+          <span>✨ Con objetos mágicos</span>
+        </label>
         <button id="create-btn" class="btn btn-primary">Crear sala</button>
 
         <h2>🔗 Unirse por código</h2>
@@ -61,8 +66,18 @@
           <span id="my-name">Tú</span>
           <span class="my-stats">· <span id="my-score">0</span> pts · <span id="my-lines">0</span> L</span>
         </div>
-        <canvas id="my-board-canvas"></canvas>
-        <div class="my-controls-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold</div>
+        <div class="board-canvas-wrap">
+          <canvas id="my-board-canvas"></canvas>
+          <div id="incoming-garbage" class="incoming-garbage hidden"></div>
+          <div id="eliminated-overlay" class="eliminated-overlay hidden">💀 ELIMINADO</div>
+        </div>
+        <div id="magic-bar" class="magic-bar hidden">
+          <div class="item-slot" data-slot="0"><span class="slot-key">1</span><span class="slot-icon">·</span></div>
+          <div class="item-slot" data-slot="1"><span class="slot-key">2</span><span class="slot-icon">·</span></div>
+          <div class="item-slot" data-slot="2"><span class="slot-key">3</span><span class="slot-icon">·</span></div>
+        </div>
+        <div id="target-banner" class="target-banner hidden"></div>
+        <div class="my-controls-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · 1/2/3 objetos</div>
       </div>
       <div class="opponents-wrap" id="opponents-wrap"></div>
     </div>
