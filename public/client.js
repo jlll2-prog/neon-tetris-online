@@ -5,7 +5,57 @@ let currentRoom = null;
 let isReady = false;
 let game = null;
 let oppState = {};
+let INCOGNITO = false;
 
+// ═══ Paletas ═══
+function getPalette() {
+  if (INCOGNITO) {
+    return {
+      bg: '#ffffff',
+      grid: 'rgba(0,0,0,0.06)',
+      border: 'rgba(0,0,0,0.15)',
+      colors: { I:'#4a4a4a', O:'#555555', T:'#606060', S:'#6a6a6a', Z:'#3a3a3a', J:'#757575', L:'#808080', G:'#aaaaaa' },
+      glow: 0,
+      topHighlight: 'rgba(0,0,0,0.12)',
+      ghostAlpha: 0.25,
+    };
+  }
+  return {
+    bg: '#0a0e1a',
+    grid: 'rgba(59,130,246,0.08)',
+    border: 'rgba(59,130,246,0.35)',
+    colors: { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c', G:'#64748b' },
+    glow: 8,
+    topHighlight: 'rgba(255,255,255,0.3)',
+    ghostAlpha: 0.3,
+  };
+}
+
+// ═══ Modo incógnito ═══
+function applyIncognito(on) {
+  INCOGNITO = !!on;
+  document.body.classList.toggle('incognito', INCOGNITO);
+  localStorage.setItem('incognito', INCOGNITO ? '1' : '0');
+
+  document.title = INCOGNITO ? 'Documento sin título - Word' : 'Neon Tetris Online';
+
+  const title = $('main-title');
+  if (title) title.textContent = INCOGNITO ? 'Documento sin título' : 'NEON TETRIS';
+  const sub = $('main-subtitle');
+  if (sub) sub.textContent = INCOGNITO ? 'Hoja de cálculo · 3 columnas' : 'Multijugador online · Salas en tiempo real';
+
+  const btn = $('incognito-btn');
+  btn.textContent = INCOGNITO ? '☀' : '🕶️';
+  btn.title = INCOGNITO ? 'Volver al modo normal' : 'Modo discreto';
+
+  // Refrescar canvas de oponentes al instante
+  Object.keys(oppState).forEach(renderOpponent);
+  if (game && game.rerender) game.rerender();
+}
+
+$('incognito-btn').onclick = () => applyIncognito(!INCOGNITO);
+
+// ═══ Pantallas / utilidades ═══
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', s.id !== id));
 }
@@ -23,6 +73,7 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+// ═══ Lobby ═══
 socket.on('lobby:update', rooms => {
   const list = $('room-list');
   if (!rooms.length) { list.innerHTML = '<div class="empty">No hay salas. ¡Crea la primera!</div>'; return; }
@@ -101,7 +152,7 @@ $('leave-btn').onclick = () => {
   show('lobby-screen');
 };
 
-// ═══ Constantes del juego ═══
+// ═══ Constantes ═══
 const COLS = 10, ROWS = 20, CELL = 28;
 const SHAPES = {
   I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
@@ -112,7 +163,6 @@ const SHAPES = {
   J: [[1,0,0],[1,1,1],[0,0,0]],
   L: [[0,0,1],[1,1,1],[0,0,0]],
 };
-const COLORS = { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c' };
 
 function rotateCW(m) {
   const N = m.length;
@@ -133,17 +183,18 @@ function decodeBoard(str) {
   return b;
 }
 
+// ═══ Render de oponentes ═══
 function renderOpponent(playerId) {
   const opp = oppState[playerId];
   if (!opp) return;
   const { ctx, canvas, board, cellSize } = opp;
   const W = canvas.width, H = canvas.height;
+  const pal = getPalette();
 
-  ctx.fillStyle = '#0a0e1a';
+  ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Grid
-  ctx.strokeStyle = 'rgba(59,130,246,0.06)';
+  ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
   for (let i = 0; i <= COLS; i++) {
     ctx.beginPath(); ctx.moveTo(i * cellSize, 0); ctx.lineTo(i * cellSize, H); ctx.stroke();
@@ -152,32 +203,30 @@ function renderOpponent(playerId) {
     ctx.beginPath(); ctx.moveTo(0, i * cellSize); ctx.lineTo(W, i * cellSize); ctx.stroke();
   }
 
-  // Blocks
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
       const t = board[y][x];
       if (!t) continue;
-      const color = t === 'G' ? '#64748b' : (COLORS[t] || '#fff');
+      const color = pal.colors[t] || '#999';
       ctx.fillStyle = color;
       ctx.fillRect(x * cellSize + 1, y * cellSize + 1, cellSize - 2, cellSize - 2);
     }
   }
 
-  // Overlay si está muerto / desconectado
   if (opp.dead) {
-    ctx.fillStyle = 'rgba(10,14,26,0.75)';
+    ctx.fillStyle = INCOGNITO ? 'rgba(255,255,255,0.85)' : 'rgba(10,14,26,0.75)';
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#f43f5e';
+    ctx.fillStyle = INCOGNITO ? '#555' : '#f43f5e';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('💀', W/2, H/2 - 14);
+    if (!INCOGNITO) ctx.fillText('💀', W/2, H/2 - 14);
     ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(opp.disconnected ? 'DESCONECTADO' : 'TOP OUT', W/2, H/2 + 14);
+    ctx.fillText(opp.disconnected ? 'DESCONECTADO' : 'TOP OUT', W/2, INCOGNITO ? H/2 : H/2 + 14);
   }
 }
 
-// ═══ Socket handlers de partida ═══
+// ═══ Eventos de partida ═══
 socket.on('game:start', ({ mode, players }) => {
   show('game-screen');
   startGame(mode, players);
@@ -193,9 +242,7 @@ socket.on('game:state', ({ playerId, board, score, lines, dead }) => {
   opp.lines = lines;
   opp.dead = dead;
   const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
-  if (panel) {
-    panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
-  }
+  if (panel) panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
   renderOpponent(playerId);
 });
 
@@ -217,7 +264,6 @@ function startGame(mode, players) {
   const opponents = players.filter(p => p.id !== socket.id);
   $('my-name').textContent = me ? me.name : 'Tú';
 
-  // Crear paneles de oponentes
   oppState = {};
   const oppWrap = $('opponents-wrap');
   oppWrap.innerHTML = '';
@@ -247,7 +293,6 @@ function startGame(mode, players) {
     renderOpponent(opp.id);
   });
 
-  // Tablero principal
   const canvas = $('my-board-canvas');
   canvas.width = COLS * CELL;
   canvas.height = ROWS * CELL;
@@ -404,18 +449,20 @@ function startGame(mode, players) {
   }
 
   function drawBlock(x, y, color) {
+    const pal = getPalette();
     ctx.fillStyle = color;
-    ctx.shadowColor = color; ctx.shadowBlur = 8;
+    if (pal.glow > 0) { ctx.shadowColor = color; ctx.shadowBlur = pal.glow; }
     ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.fillStyle = pal.topHighlight;
     ctx.fillRect(x * CELL + 2, y * CELL + 2, CELL - 4, 4);
   }
 
   function render() {
-    ctx.fillStyle = '#0a0e1a';
+    const pal = getPalette();
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
-    ctx.strokeStyle = 'rgba(59,130,246,0.08)';
+    ctx.strokeStyle = pal.grid;
     for (let i = 0; i <= COLS; i++) {
       ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, ROWS * CELL); ctx.stroke();
     }
@@ -424,12 +471,13 @@ function startGame(mode, players) {
     }
     for (let y = 0; y < ROWS; y++)
       for (let x = 0; x < COLS; x++)
-        if (board[y][x]) drawBlock(x, y, board[y][x] === 'G' ? '#64748b' : COLORS[board[y][x]]);
+        if (board[y][x]) drawBlock(x, y, pal.colors[board[y][x]] || '#999');
     if (current) {
       let gy = 0;
       while (!collides(current, 0, gy + 1)) gy++;
-      ctx.strokeStyle = COLORS[current.type];
-      ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
+      ctx.strokeStyle = pal.colors[current.type];
+      ctx.globalAlpha = pal.ghostAlpha;
+      ctx.lineWidth = 2;
       for (let y = 0; y < current.shape.length; y++)
         for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y + gy >= 0)
@@ -438,7 +486,7 @@ function startGame(mode, players) {
       for (let y = 0; y < current.shape.length; y++)
         for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y >= 0)
-            drawBlock(current.x + x, current.y + y, COLORS[current.type]);
+            drawBlock(current.x + x, current.y + y, pal.colors[current.type]);
     }
   }
 
@@ -491,5 +539,9 @@ function startGame(mode, players) {
     receiveGarbage,
     finish(won) { finish(won); },
     stop() { running = false; },
+    rerender() { render(); },
   };
 }
+
+// ═══ Cargar preferencia al iniciar ═══
+applyIncognito(localStorage.getItem('incognito') === '1');
