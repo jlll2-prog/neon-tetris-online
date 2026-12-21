@@ -86,29 +86,15 @@ input:focus, select:focus { border-color:#3b82f6; }
 .room-actions { display:flex; gap:10px; }
 .room-actions .btn { flex:1; }
 
-/* ═══ Game screen ═══ */
-.game-layout {
-  display:flex; gap:20px; justify-content:center; align-items:flex-start;
-  flex-wrap:wrap;
-}
+.game-layout { display:flex; gap:20px; justify-content:center; align-items:flex-start; flex-wrap:wrap; }
 .board-wrap { flex-shrink:0; display:flex; flex-direction:column; align-items:center; }
-.board-title {
-  color:#67e8f9; font-weight:700; margin-bottom:8px; letter-spacing:1px;
-  display:flex; gap:8px; align-items:baseline;
-}
+.board-title { color:#67e8f9; font-weight:700; margin-bottom:8px; letter-spacing:1px; display:flex; gap:8px; align-items:baseline; }
 .my-stats { color:#94a3b8; font-size:13px; font-weight:400; }
 .my-stats span { color:#ffdd57; font-weight:700; }
-canvas#my-board-canvas {
-  background:#0a0e1a; border-radius:8px;
-  box-shadow:0 0 40px rgba(59,130,246,0.35);
-  max-height:75vh;
-}
+canvas#my-board-canvas { background:#0a0e1a; border-radius:8px; box-shadow:0 0 40px rgba(59,130,246,0.35); max-height:75vh; }
 .my-controls-hint { color:#475569; font-size:11px; margin-top:6px; text-align:center; }
 
-.opponents-wrap {
-  display:flex; flex-direction:row; flex-wrap:wrap; gap:12px;
-  max-width:340px; align-content:flex-start;
-}
+.opponents-wrap { display:flex; flex-direction:row; flex-wrap:wrap; gap:12px; max-width:340px; align-content:flex-start; }
 .opponent-panel {
   background:rgba(30,41,59,0.6);
   border:1px solid rgba(244,63,94,0.3);
@@ -119,11 +105,7 @@ canvas#my-board-canvas {
 .opp-header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
 .opp-name { color:#ffdd57; font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100px; }
 .opp-stats-mini { color:#94a3b8; font-size:11px; white-space:nowrap; }
-.opp-canvas {
-  background:#0a0e1a; border-radius:4px;
-  box-shadow:0 0 15px rgba(244,63,94,0.25);
-  display:block;
-}
+.opp-canvas { background:#0a0e1a; border-radius:4px; box-shadow:0 0 15px rgba(244,63,94,0.25); display:block; }
 
 @media (max-width:720px) {
   .game-layout { flex-direction:column; align-items:center; }
@@ -140,3 +122,93 @@ canvas#my-board-canvas {
 .toast.show { transform:translateX(-50%) translateY(0); }
 .toast.success { border-color:#22c55e; color:#22c55e; }
 .toast.error { border-color:#f43f5e; color:#f43f5e; }
+
+/* ═══════════ BOTÓN INCOGNITO ═══════════ */
+.incognito-toggle {
+  position:fixed; top:10px; right:10px; z-index:999;
+  background:rgba(30,41,59,0.8);
+  border:1px solid rgba(59,130,246,0.3);
+  border-radius:6px;
+  padding:6px 10px; font-size:14px; line-height:1;
+  cursor:pointer; color:#94a3b8;
+  transition:all 0.2s;
+}
+.incognito-toggle:hover { border-color:#3b82f6; color:#e2e8f0; }
+
+/* ═══════════ MODO INCOGNITO ═══════════ */
+body.incognito { background:#ffffff !important; color:#333333 !important; }
+body.incognito header h1 {
+  background:none !important;
+  -webkit-background-clip:initial !important;
+  background-clip:initial !important;
+  -webkit-text-fill-color:#444 !important;
+  color:#444 !important;
+  font-size:18px !important;
+  font-weight:400 !important;
+  letter-spacing:0 !important;
+}
+body.incognito header p { color:#888 !important; }
+body.incognito .panel {
+  background:#ffffff !important;
+  border-color:#dddddd !important;
+  box-shadow:none !important;
+  backdrop-filter:none !important;
+}
+body.incognito .panel h2 { color:#555 !important; font-size:13px !important; letter-spacing:0 !important; font-weight:600 !important; }
+body.incognito input,
+body.incognito select {
+  background:#ffffff !important; border-color:#cccccc !important; color:#333 !important;
+}
+body.incognito .btn { border-radius:4px !important; letter-spacing:0 !important; }
+body.incognito .btn-primary {
+  background:#f0f0f0 !important; color:#333 !important;
+  border:1px solid #cccccc !important; box-shadow:none !important;
+}
+body.incognito .btn-primary:hover { background:#e8e8e8 !important; transform:none !important; box-shadow:none !important; }
+body.incognito .btn-ghost { background:#ffffff !important; border-color:#cccccc !important; color:#333 !important; }
+body.incognito .btn-ghost:hover { background:#f5f5f5 !important; box-shadow:none !important; }
+body.incognito .room-card { background:#ffffff !important; border-color:#dddddd !important; }
+body.incognito .room-mode { color:#555 !important; }
+body.incognito .room-count { color:#888 !important; }
+body.incognito .room-code { background:#f0f0f0 !important; color:#333 !important; }
+body.incognito .empty { color:#999 !important; }
+body.incognito .room-header h2 { color:#333 !important; }
+body.incognito #room-code { color:#333 !important; }
+body.incognito #room-mode-label { color:#666 !important; }
+body.incognito .player-row { background:#ffffff !important; border-color:#dddddd !important; }
+body.incognito .player-status { color:#888 !important; }
+body.incognito .player-status.ready { color:#333 !important; font-weight:600 !important; }
+body.incognito .room-hint { color:#666 !important; }
+body.incognito .board-title { color:#333 !important; }
+body.incognito .my-stats { color:#888 !important; }
+body.incognito .my-stats span { color:#333 !important; }
+body.incognito canvas#my-board-canvas {
+  background:#ffffff !important;
+  box-shadow:none !important;
+  border:1px solid #dddddd !important;
+}
+body.incognito .my-controls-hint { color:#aaa !important; }
+body.incognito .opponent-panel {
+  background:#ffffff !important;
+  border-color:#dddddd !important;
+  box-shadow:none !important;
+}
+body.incognito .opp-name { color:#333 !important; }
+body.incognito .opp-stats-mini { color:#888 !important; }
+body.incognito .opp-canvas {
+  background:#ffffff !important;
+  box-shadow:none !important;
+  border:1px solid #dddddd !important;
+}
+body.incognito .toast {
+  background:#ffffff !important; border-color:#cccccc !important; color:#333 !important;
+}
+body.incognito .toast.success,
+body.incognito .toast.error { border-color:#cccccc !important; color:#333 !important; }
+body.incognito .incognito-toggle {
+  background:#ffffff !important;
+  border-color:#cccccc !important;
+  color:#888 !important;
+  opacity:0.4 !important;
+}
+body.incognito .incognito-toggle:hover { opacity:1 !important; color:#333 !important; }
