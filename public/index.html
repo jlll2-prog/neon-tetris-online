@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Neon Tetris Online</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <div class="screen" id="lobby-screen">
+    <header>
+      <h1>NEON TETRIS</h1>
+      <p>Multijugador online · Salas en tiempo real</p>
+    </header>
+    <div class="lobby-grid">
+      <div class="panel">
+        <h2>🏠 Salas abiertas</h2>
+        <div id="room-list"></div>
+      </div>
+      <div class="panel">
+        <h2>🎮 Crear sala</h2>
+        <input id="name-input" placeholder="Tu nombre" maxlength="16" />
+        <select id="mode-select">
+          <option value="duel">⚔️ Duelo 1v1</option>
+          <option value="coop">🤝 Cooperativo</option>
+        </select>
+        <select id="max-select">
+          <option value="2">2 jugadores</option>
+          <option value="3">3 jugadores</option>
+          <option value="4">4 jugadores</option>
+        </select>
+        <button id="create-btn" class="btn btn-primary">Crear sala</button>
+
+        <h2>🔗 Unirse por código</h2>
+        <input id="code-input" placeholder="Ej: K7XMN2" maxlength="6" />
+        <button id="join-btn" class="btn btn-primary">Unirse</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen hidden" id="room-screen">
+    <div class="room-header">
+      <h2>Sala <span id="room-code">──────</span></h2>
+      <span id="room-mode-label">Duelo</span>
+    </div>
+    <div id="room-players"></div>
+    <div id="room-hint" class="room-hint"></div>
+    <div class="room-actions">
+      <button id="ready-btn" class="btn btn-primary">MARCAR LISTO</button>
+      <button id="leave-btn" class="btn btn-ghost">Salir</button>
+    </div>
+  </div>
+
+  <div class="screen hidden" id="game-screen">
+    <div class="game-layout">
+      <div class="board-wrap">
+        <div class="board-title"><span id="my-name">Tú</span></div>
+        <canvas id="my-board-canvas"></canvas>
+      </div>
+      <div class="opponent-panel">
+        <h3>Rival</h3>
+        <div class="opp-name" id="opp-name">—</div>
+        <div class="opp-stats">
+          <div>Puntos: <span id="opp-score">0</span></div>
+          <div>Líneas: <span id="opp-lines">0</span></div>
+        </div>
+        <div id="game-status" class="game-status"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
