@@ -23,6 +23,17 @@ const COLS = 10, ROWS = 20, CELL = 28;
 const DAS_MS = 130, ARR_MS = 30;
 const LOCK_DELAY_MS = 500, MAX_LOCK_RESETS = 15;
 const LINE_CLEAR_MS = 300, SOFT_DROP_FACTOR = 0.05;
+const COLORS_T = { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c', G:'#64748b', M:'#f472b6' };
+const COLORS_GRAY = { I:'#4a4a4a', O:'#555555', T:'#606060', S:'#6a6a6a', Z:'#3a3a3a', J:'#757575', L:'#808080', G:'#aaaaaa', M:'#222222' };
+
+function isIncognito() { return document.body.classList.contains('incognito'); }
+function bgColor() { return isIncognito() ? '#ffffff' : '#0a0e1a'; }
+function gridColor() { return isIncognito() ? 'rgba(0,0,0,0.06)' : 'rgba(59,130,246,0.08)'; }
+function blockColor(t) {
+  const pal = isIncognito() ? COLORS_GRAY : COLORS_T;
+  return pal[t] || '#999';
+}
+function A() { return window.PortalAudio || { beep() {} }; }
 
 window.GameModules.tetris = {
   id: 'tetris',
@@ -36,6 +47,16 @@ window.GameModules.tetris = {
   ],
   options: [
     { id: 'items', name: '✨ Objetos mágicos', type: 'checkbox', default: false },
+  ],
+  controls: [
+    { key: '← → / A D', desc: 'Mover pieza' },
+    { key: '↑ / W', desc: 'Rotar' },
+    { key: '↓ / S', desc: 'Caída suave' },
+    { key: 'Espacio', desc: 'Caída instantánea' },
+    { key: 'C', desc: 'Guardar pieza (hold)' },
+    { key: 'P / Esc', desc: 'Pausa' },
+    { key: '1 / 2 / 3', desc: 'Usar objeto mágico' },
+    { key: 'Tab', desc: 'Cambiar objetivo' },
   ],
   mount(ctx) {
     const { container, socket, players, myId, mode, options, callbacks } = ctx;
@@ -62,9 +83,8 @@ window.GameModules.tetris = {
           <div id="tt-effects" class="effects-box"></div>
           <button id="tt-pause-btn" class="btn-pause-side">⏸ Pausa</button>
         </aside>
-
         <div class="board-wrap">
-          <div class="board-title"><span>${me ? me.name : 'Tú'}</span></div>
+          <div class="board-title"><span>${me ? escapeHtml(me.name) : 'Tú'}</span></div>
           <div class="board-canvas-wrap" id="tt-board-wrap">
             <canvas id="tt-board"></canvas>
             <div id="tt-incoming" class="incoming-garbage hidden">
@@ -89,8 +109,8 @@ window.GameModules.tetris = {
               </div>
             `).join('')}
           </div>
-          <div class="my-controls-hint desktop-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · P pausa · 1/2/3 objetos · Tab objetivo</div>
-          <div class="my-controls-hint mobile-hint">Elige objetivo y toca 1/2/3</div>
+          <div class="my-controls-hint desktop-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · P pausa</div>
+          <div class="my-controls-hint mobile-hint">Usa los botones para moverte</div>
           <div id="tt-mobile" class="mobile-controls">
             <button id="tt-btn-left" class="mbtn">◀</button>
             <button id="tt-btn-rotate" class="mbtn">⟳</button>
@@ -100,7 +120,6 @@ window.GameModules.tetris = {
             <button id="tt-btn-hold" class="mbtn">H</button>
           </div>
         </div>
-
         <div class="opponents-wrap" id="tt-opponents"></div>
       </div>
     `;
@@ -112,10 +131,11 @@ window.GameModules.tetris = {
     canvas.height = ROWS * CELL;
     const cctx = canvas.getContext('2d');
 
-    // Estado oponentes
     const oppState = {};
     const cellSizeOpp = opponents.length === 1 ? 16 : opponents.length === 2 ? 12 : 9;
     let selectedTargetId = opponents.length ? opponents[0].id : null;
+
+    function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
     opponents.forEach(opp => {
       const panel = document.createElement('div');
@@ -144,7 +164,6 @@ window.GameModules.tetris = {
       renderOpponent(opp.id);
     });
 
-    // Estado del juego
     let board = Array.from({length: ROWS}, () => Array(COLS).fill(null));
     let current = null, next = null, hold = null, canHold = true;
     let score = 0, lines = 0, level = 1;
@@ -159,7 +178,6 @@ window.GameModules.tetris = {
     let particles = [], floatingTexts = [], flashRows = [];
     let shakeTime = 0, shakeMag = 0, effectsUiTimer = 0;
 
-    // 7-bag
     let bag = [];
     function refillBag() {
       const pieces = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
@@ -203,6 +221,7 @@ window.GameModules.tetris = {
       const key = SPELL_KEYS[Math.floor(Math.random() * SPELL_KEYS.length)];
       inventory[idx] = key; renderInventory();
       callbacks.toast(`✨ ¡${SPELLS[key].icon} ${SPELLS[key].name}!`, 'success');
+      A().beep(800, 0.1, 'sine', 0.05);
     }
     function renderTargetRow() {
       const row = $('tt-target-row');
@@ -238,6 +257,7 @@ window.GameModules.tetris = {
         shieldCharges++; pendingGarbage = 0; pendingGarbageTimer = 0;
         $('tt-incoming').classList.add('hidden');
         callbacks.toast('🛡️ Escudo activado', 'success');
+        A().beep(900, 0.15, 'sine', 0.06);
         renderEffectsBox(); return;
       }
       let target = selectedTargetId && oppState[selectedTargetId];
@@ -247,6 +267,7 @@ window.GameModules.tetris = {
         selectedTargetId = aliveOpp; updateTargetVisuals();
       }
       inventory[idx] = null; renderInventory();
+      A().beep(800, 0.1, 'sine', 0.05);
       socket.emit('game:item-use', { item: it, targetId: selectedTargetId });
     }
 
@@ -312,6 +333,7 @@ window.GameModules.tetris = {
         if (!collides(current, k, 0, r)) {
           current.shape = r; current.x += k;
           if (grounded && lockResets < MAX_LOCK_RESETS) { lockTimer = 0; lockResets++; }
+          A().beep(500, 0.04, 'square', 0.03);
           return;
         }
       }
@@ -320,7 +342,9 @@ window.GameModules.tetris = {
       if (!current || clearingPhase) return;
       let d = 0;
       while (!collides(current, 0, 1)) { current.y++; d++; }
-      score += d * 2; lock();
+      score += d * 2;
+      A().beep(200, 0.06, 'square', 0.05);
+      lock();
     }
     function holdPiece() {
       if (!canHold || !current || clearingPhase) return;
@@ -331,6 +355,7 @@ window.GameModules.tetris = {
         current = { type: h, shape: SHAPES[h].map(r => r.slice()), x: 3, y: h === 'I' ? -1 : 0 };
       } else { hold = t; current = next; next = randPiece(); }
       canHold = false; lockResets = 0; grounded = false; lockTimer = 0;
+      A().beep(600, 0.05, 'square', 0.04);
       updatePreviews();
       if (collides(current)) finish(false);
     }
@@ -344,6 +369,7 @@ window.GameModules.tetris = {
     function lock() {
       const wasMagic = current.type === 'M';
       merge(current);
+      A().beep(250, 0.05, 'square', 0.04);
       if (wasMagic && itemsEnabled) {
         giveRandomSpell();
         for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (board[y][x] === 'M') board[y][x] = null;
@@ -357,6 +383,8 @@ window.GameModules.tetris = {
       for (let y = ROWS - 1; y >= 0; y--) if (board[y].every(c => c)) clearedRows.push(y);
       if (!clearedRows.length) { combo = 0; return false; }
       clearingPhase = true; clearingRows = clearedRows; clearingTimer = LINE_CLEAR_MS; current = null;
+      const n = clearedRows.length;
+      A().arpeggio(n >= 4 ? [660, 880, 1100, 1320] : n === 3 ? [660, 880, 1100] : n === 2 ? [660, 880] : [660], 0.08);
       for (const y of clearedRows) {
         for (let x = 0; x < COLS; x++) {
           const t = board[y][x]; if (!t) continue;
@@ -402,11 +430,13 @@ window.GameModules.tetris = {
       if (shieldCharges > 0) {
         shieldCharges--;
         callbacks.toast('🛡️ ¡Escudo bloquea!', 'success');
+        A().beep(900, 0.15, 'sine', 0.06);
         renderEffectsBox(); return;
       }
       pendingGarbage += n;
       pendingHoles = Math.max(pendingHoles, holes);
       pendingGarbageTimer = 0.8;
+      A().beep(150, 0.15, 'sawtooth', 0.06);
       const el = $('tt-incoming');
       el.querySelector('.garbage-text').textContent = `⚠️ +${pendingGarbage}`;
       const pct = Math.min(100, (pendingGarbage / 5) * 100);
@@ -431,6 +461,7 @@ window.GameModules.tetris = {
     }
     function receiveItemEffect(type, fromName) {
       if (!running || phase !== 'playing') return;
+      A().beep(150, 0.15, 'sawtooth', 0.06);
       if (type === 'rayo') { callbacks.toast(`⚡ ${fromName} te lanza Rayo`, 'error'); receiveGarbage(3, 1); }
       else if (type === 'terremoto') { callbacks.toast(`🧱 ${fromName} lanza Terremoto`, 'error'); receiveGarbage(2, 2); }
       else if (type === 'congelar') { slowTimer = 6; callbacks.toast(`❄️ Congelado 6s`, 'error'); renderEffectsBox(); }
@@ -463,9 +494,9 @@ window.GameModules.tetris = {
       if (!cv) return;
       const c2 = cv.getContext('2d');
       c2.clearRect(0, 0, cv.width, cv.height);
-      c2.fillStyle = '#0a0e1a'; c2.fillRect(0, 0, cv.width, cv.height);
+      c2.fillStyle = bgColor(); c2.fillRect(0, 0, cv.width, cv.height);
       const g = cv.width / 4;
-      c2.strokeStyle = 'rgba(59,130,246,0.08)';
+      c2.strokeStyle = gridColor();
       for (let i = 1; i < 4; i++) {
         c2.beginPath(); c2.moveTo(i*g, 0); c2.lineTo(i*g, cv.height); c2.stroke();
         c2.beginPath(); c2.moveTo(0, i*g); c2.lineTo(cv.width, i*g); c2.stroke();
@@ -481,16 +512,16 @@ window.GameModules.tetris = {
       const w = maxX - minX + 1, h = maxY - minY + 1;
       const cell = Math.min(Math.floor((cv.width - 12) / w), Math.floor((cv.height - 12) / h), 22);
       const sx = (cv.width - w * cell) / 2, sy = (cv.height - h * cell) / 2;
-      const color = COLORS_T[piece.type] || '#ffdd57';
+      const color = blockColor(piece.type);
       for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) if (s[y][x]) {
         const px = sx + (x - minX) * cell, py = sy + (y - minY) * cell;
-        c2.shadowColor = color; c2.shadowBlur = 8;
+        if (!isIncognito()) { c2.shadowColor = color; c2.shadowBlur = 8; }
         c2.fillStyle = color; c2.fillRect(px + 1, py + 1, cell - 2, cell - 2);
         c2.shadowBlur = 0;
-        c2.fillStyle = 'rgba(255,255,255,0.3)'; c2.fillRect(px + 2, py + 2, cell - 4, 3);
+        c2.fillStyle = isIncognito() ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.3)';
+        c2.fillRect(px + 2, py + 2, cell - 4, 3);
       }
     }
-    const COLORS_T = { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c', G:'#64748b', M:'#f472b6' };
     function updatePreviews() {
       drawMiniPiece($('tt-next'), next);
       drawMiniPiece($('tt-hold'), hold ? { type: hold, shape: SHAPES[hold] } : null);
@@ -499,22 +530,23 @@ window.GameModules.tetris = {
       const opp = oppState[playerId]; if (!opp) return;
       const { ctx, canvas, board, cellSize } = opp;
       const W = canvas.width, H = canvas.height;
-      ctx.fillStyle = '#0a0e1a'; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(59,130,246,0.06)'; ctx.lineWidth = 1;
+      ctx.fillStyle = bgColor(); ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = gridColor(); ctx.lineWidth = 1;
       for (let i = 0; i <= COLS; i++) { ctx.beginPath(); ctx.moveTo(i*cellSize, 0); ctx.lineTo(i*cellSize, H); ctx.stroke(); }
       for (let i = 0; i <= ROWS; i++) { ctx.beginPath(); ctx.moveTo(0, i*cellSize); ctx.lineTo(W, i*cellSize); ctx.stroke(); }
       for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
         const t = board[y][x]; if (!t) continue;
-        ctx.fillStyle = COLORS_T[t] || '#999';
+        ctx.fillStyle = blockColor(t);
         ctx.fillRect(x*cellSize + 1, y*cellSize + 1, cellSize - 2, cellSize - 2);
       }
       if (opp.dead) {
-        ctx.fillStyle = 'rgba(10,14,26,0.75)'; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#f43f5e'; ctx.font = 'bold 22px sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('💀', W/2, H/2 - 14);
+        ctx.fillStyle = isIncognito() ? 'rgba(255,255,255,0.85)' : 'rgba(10,14,26,0.75)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = isIncognito() ? '#555' : '#f43f5e';
+        ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (!isIncognito()) ctx.fillText('💀', W/2, H/2 - 14);
         ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(opp.disconnected ? 'DESCONECTADO' : 'TOP OUT', W/2, H/2 + 14);
+        ctx.fillText(opp.disconnected ? 'DESCONECTADO' : 'TOP OUT', W/2, isIncognito() ? H/2 : H/2 + 14);
       }
     }
     function updateOppEffectsDom(playerId) {
@@ -529,13 +561,12 @@ window.GameModules.tetris = {
       el.innerHTML = html;
     }
 
-    // Canvas board drawing
     function drawBlock(x, y, color) {
       cctx.fillStyle = color;
-      cctx.shadowColor = color; cctx.shadowBlur = 8;
+      if (!isIncognito()) { cctx.shadowColor = color; cctx.shadowBlur = 8; }
       cctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
       cctx.shadowBlur = 0;
-      cctx.fillStyle = 'rgba(255,255,255,0.3)';
+      cctx.fillStyle = isIncognito() ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.3)';
       cctx.fillRect(x * CELL + 2, y * CELL + 2, CELL - 4, 4);
     }
     function render() {
@@ -545,17 +576,17 @@ window.GameModules.tetris = {
         ox = (Math.random() - 0.5) * m; oy = (Math.random() - 0.5) * m;
       }
       cctx.save(); cctx.translate(ox, oy);
-      cctx.fillStyle = '#0a0e1a';
+      cctx.fillStyle = bgColor();
       cctx.fillRect(-10, -10, COLS * CELL + 20, ROWS * CELL + 20);
-      cctx.strokeStyle = 'rgba(59,130,246,0.08)';
+      cctx.strokeStyle = gridColor();
       for (let i = 0; i <= COLS; i++) { cctx.beginPath(); cctx.moveTo(i*CELL, 0); cctx.lineTo(i*CELL, ROWS*CELL); cctx.stroke(); }
       for (let i = 0; i <= ROWS; i++) { cctx.beginPath(); cctx.moveTo(0, i*CELL); cctx.lineTo(COLS*CELL, i*CELL); cctx.stroke(); }
       for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
-        if (board[y][x]) drawBlock(x, y, COLORS_T[board[y][x]] || '#999');
+        if (board[y][x]) drawBlock(x, y, blockColor(board[y][x]));
       if (current) {
         let gy = 0;
         while (!collides(current, 0, gy + 1)) gy++;
-        cctx.strokeStyle = COLORS_T[current.type] || '#ffdd57';
+        cctx.strokeStyle = blockColor(current.type);
         cctx.globalAlpha = 0.3; cctx.lineWidth = 2;
         for (let y = 0; y < current.shape.length; y++) for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y + gy >= 0)
@@ -563,17 +594,17 @@ window.GameModules.tetris = {
         cctx.globalAlpha = 1;
         for (let y = 0; y < current.shape.length; y++) for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y >= 0)
-            drawBlock(current.x + x, current.y + y, COLORS_T[current.type] || '#ffdd57');
+            drawBlock(current.x + x, current.y + y, blockColor(current.type));
       }
       for (const fr of flashRows) {
-        cctx.fillStyle = `rgba(255,255,255,${Math.max(0, fr.life / 0.4) * 0.85})`;
+        cctx.fillStyle = isIncognito() ? `rgba(0,0,0,${Math.max(0, fr.life / 0.4) * 0.3})` : `rgba(255,255,255,${Math.max(0, fr.life / 0.4) * 0.85})`;
         cctx.fillRect(0, fr.y * CELL, COLS * CELL, CELL);
       }
       for (const p of particles) {
         const alpha = Math.max(0, p.life / p.maxLife);
-        const color = COLORS_T[p.type] || '#64748b';
+        const color = blockColor(p.type);
         cctx.globalAlpha = alpha; cctx.fillStyle = color;
-        cctx.shadowColor = color; cctx.shadowBlur = 8;
+        if (!isIncognito()) { cctx.shadowColor = color; cctx.shadowBlur = 8; }
         cctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
         cctx.shadowBlur = 0;
       }
@@ -582,9 +613,9 @@ window.GameModules.tetris = {
       cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
       for (const f of floatingTexts) {
         cctx.globalAlpha = Math.max(0, f.life / f.maxLife);
-        const color = COLORS_T[f.colorType] || '#ffdd57';
+        const color = blockColor(f.colorType);
         cctx.fillStyle = color;
-        cctx.shadowColor = color; cctx.shadowBlur = 12;
+        if (!isIncognito()) { cctx.shadowColor = color; cctx.shadowBlur = 12; }
         cctx.fillText(f.text, f.x, f.y);
         cctx.shadowBlur = 0;
       }
@@ -609,10 +640,12 @@ window.GameModules.tetris = {
           if (countdownStep <= 3) {
             el.textContent = String(4 - countdownStep);
             el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+            A().beep(660, 0.1, 'sine', 0.05);
             countdownTimer = 700;
           } else if (countdownStep === 4) {
             el.textContent = '¡YA!';
             el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+            A().beep(990, 0.15, 'sine', 0.06);
             countdownTimer = 500;
           } else {
             el.classList.add('hidden');
@@ -695,7 +728,7 @@ window.GameModules.tetris = {
     function finish(won) {
       if (!running) return;
       running = false; phase = 'finished';
-      if (!won) { dead = true; $('tt-eliminated').classList.remove('hidden'); }
+      if (!won) { dead = true; $('tt-eliminated').classList.remove('hidden'); A().beep(200, 0.3, 'sawtooth', 0.08); setTimeout(() => A().beep(150, 0.4, 'sawtooth', 0.08), 150); }
       sendState(true);
       if (mode !== 'coop' && !won) socket.emit('game:over');
       $('tt-countdown').classList.add('hidden');
@@ -714,7 +747,6 @@ window.GameModules.tetris = {
     }
     $('tt-pause-btn').onclick = togglePause;
 
-    // Input
     function onKeyDown(e) {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
@@ -767,7 +799,6 @@ window.GameModules.tetris = {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // Mobile buttons
     function bindMobileBtn(id, fn, repeat) {
       const btn = $(id); if (!btn) return;
       let int = null;
@@ -808,17 +839,14 @@ window.GameModules.tetris = {
       requestAnimationFrame(loop);
     }
 
-    let disconnectedLocal = false;
-    function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    let disconnected = false;
 
-    // Init
     next = randPiece(); spawn(); sendState(true);
     countdownStep = 0; countdownTimer = 100; phase = 'countdown';
     $('tt-countdown').classList.remove('hidden');
     lastTime = performance.now();
     requestAnimationFrame(loop);
 
-    // Handlers
     return {
       destroy() {
         running = false;
@@ -882,11 +910,11 @@ window.GameModules.tetris = {
         }
       },
       onDisconnect() {
-        disconnectedLocal = true; disconnected = true; paused = true;
+        disconnected = true; paused = true;
         $('tt-reconnect').classList.remove('hidden');
       },
       onReconnect() {
-        disconnectedLocal = false; disconnected = false; paused = false;
+        disconnected = false; paused = false;
         $('tt-reconnect').classList.add('hidden');
         lastTime = performance.now();
       },
