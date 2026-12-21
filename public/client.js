@@ -7,12 +7,20 @@ let game = null;
 let oppState = {};
 let INCOGNITO = false;
 
+// Detección móvil: solo controles táctiles en dispositivos con puntero grueso
+const params = new URLSearchParams(location.search);
+let IS_MOBILE = matchMedia('(pointer: coarse)').matches ||
+  (('ontouchstart' in window) && window.innerWidth <= 1024);
+if (params.get('mobile') === '1') IS_MOBILE = true;
+if (params.get('mobile') === '0') IS_MOBILE = false;
+document.body.classList.toggle('mobile-device', IS_MOBILE);
+
 const SPELLS = {
-  rayo:      { icon:'⚡', name:'Rayo',      color:'#ffdd57' },
-  terremoto: { icon:'🧱', name:'Terremoto', color:'#fb923c' },
-  congelar:  { icon:'❄️', name:'Congelar',  color:'#67e8f9' },
-  invertir:  { icon:'🔄', name:'Invertir',  color:'#a855f7' },
-  escudo:    { icon:'🛡️', name:'Escudo',    color:'#22c55e' },
+  rayo:      { icon:'⚡', name:'Rayo',      type:'attack',  desc:'+3 basura',          color:'#ffdd57' },
+  terremoto: { icon:'🧱', name:'Terremoto', type:'attack',  desc:'+2 basura doble hueco', color:'#fb923c' },
+  congelar:  { icon:'❄️', name:'Congelar',  type:'attack',  desc:'Ralentiza 6s',       color:'#67e8f9' },
+  invertir:  { icon:'🔄', name:'Invertir',  type:'attack',  desc:'Invierte controles 5s', color:'#a855f7' },
+  escudo:    { icon:'🛡️', name:'Escudo',    type:'defense', desc:'Bloquea 1 basura',   color:'#22c55e' },
 };
 const SPELL_KEYS = Object.keys(SPELLS);
 
@@ -26,6 +34,9 @@ function getPalette() {
       glow: 0,
       topHighlight: 'rgba(0,0,0,0.12)',
       ghostAlpha: 0.25,
+      popup: '#333333',
+      flash: 'rgba(0,0,0,0.12)',
+      particleGlow: 0,
     };
   }
   return {
@@ -36,6 +47,9 @@ function getPalette() {
     glow: 8,
     topHighlight: 'rgba(255,255,255,0.3)',
     ghostAlpha: 0.3,
+    popup: '#ffdd57',
+    flash: 'rgba(255,255,255,0.75)',
+    particleGlow: 8,
   };
 }
 
@@ -188,6 +202,56 @@ function decodeBoard(str) {
   return b;
 }
 
+// ═══ Mini preview de piezas ═══
+function drawMiniPiece(canvas, piece) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const pal = getPalette();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const g = canvas.width / 4;
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath(); ctx.moveTo(i * g, 0); ctx.lineTo(i * g, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * g); ctx.lineTo(canvas.width, i * g); ctx.stroke();
+  }
+  if (!piece) return;
+
+  const shape = piece.shape;
+  let minX = 99, maxX = -1, minY = 99, maxY = -1;
+  for (let y = 0; y < shape.length; y++)
+    for (let x = 0; x < shape[y].length; x++)
+      if (shape[y][x]) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+  if (maxX < 0) return;
+
+  const w = maxX - minX + 1, h = maxY - minY + 1;
+  const cell = Math.min(Math.floor((canvas.width - 12) / w), Math.floor((canvas.height - 12) / h), 22);
+  const startX = (canvas.width - w * cell) / 2;
+  const startY = (canvas.height - h * cell) / 2;
+  const color = pal.colors[piece.type] || pal.popup;
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (!shape[y][x]) continue;
+      const px = startX + (x - minX) * cell;
+      const py = startY + (y - minY) * cell;
+      if (pal.glow > 0) { ctx.shadowColor = color; ctx.shadowBlur = pal.glow; }
+      ctx.fillStyle = color;
+      ctx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = pal.topHighlight;
+      ctx.fillRect(px + 2, py + 2, cell - 4, 3);
+    }
+  }
+}
+
+// ═══ Render oponentes ═══
 function renderOpponent(playerId) {
   const opp = oppState[playerId];
   if (!opp) return;
@@ -230,6 +294,21 @@ function renderOpponent(playerId) {
   }
 }
 
+function updateOppEffectsDom(playerId) {
+  const opp = oppState[playerId];
+  if (!opp) return;
+  const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
+  if (!panel) return;
+  const el = panel.querySelector('.opp-effects');
+  if (!el) return;
+  const ef = opp.effects || {};
+  let html = '';
+  if (ef.slow > 0) html += `<span class="opp-effect">${INCOGNITO ? 'L' : '❄️'}${Math.ceil(ef.slow)}</span>`;
+  if (ef.invert > 0) html += `<span class="opp-effect">${INCOGNITO ? 'I' : '🔄'}${Math.ceil(ef.invert)}</span>`;
+  if (ef.shield > 0) html += `<span class="opp-effect">${INCOGNITO ? 'E' : '🛡️'}${ef.shield}</span>`;
+  el.innerHTML = html;
+}
+
 // ═══ Eventos socket de partida ═══
 socket.on('game:start', ({ mode, items, players }) => {
   show('game-screen');
@@ -249,34 +328,54 @@ socket.on('game:item-sent', ({ type, targetName }) => {
   toast(`${sp ? sp.icon : '✨'} ${sp ? sp.name : type} lanzado a ${targetName}`, 'success');
 });
 
-socket.on('game:state', ({ playerId, board, score, lines, dead }) => {
+socket.on('game:state', ({ playerId, board, score, lines, dead, effects }) => {
   const opp = oppState[playerId];
   if (!opp) return;
+  const wasDead = opp.dead;
   opp.board = decodeBoard(board);
   opp.score = score;
   opp.lines = lines;
-  opp.dead = dead;
+  opp.effects = effects || {};
+  opp.dead = !!dead;
+
   const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
   if (panel) {
     panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
     panel.classList.toggle('eliminated', !!dead);
   }
   renderOpponent(playerId);
-  if (game) game.onOpponentUpdate(playerId, dead);
+  updateOppEffectsDom(playerId);
+
+  if (wasDead !== !!dead && game) game.onOpponentUpdate(playerId, !!dead);
 });
 
 socket.on('game:opponent-over', ({ playerId }) => {
   const opp = oppState[playerId];
-  if (opp) { opp.dead = true; renderOpponent(playerId); }
-  const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
-  if (panel) panel.classList.add('eliminated');
-  if (game) game.onOpponentUpdate(playerId, true);
+  if (!opp) return;
+  if (!opp.dead) {
+    opp.dead = true;
+    opp.effects = {};
+    renderOpponent(playerId);
+    updateOppEffectsDom(playerId);
+    const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
+    if (panel) panel.classList.add('eliminated');
+    if (game) game.onOpponentUpdate(playerId, true);
+  }
 });
 
 socket.on('game:player-left', ({ playerId }) => {
   const opp = oppState[playerId];
-  if (opp) { opp.dead = true; opp.disconnected = true; renderOpponent(playerId); }
-  if (game) game.onOpponentUpdate(playerId, true);
+  if (!opp) return;
+  if (!opp.dead) {
+    opp.dead = true;
+    opp.disconnected = true;
+    opp.effects = {};
+    renderOpponent(playerId);
+    updateOppEffectsDom(playerId);
+    const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
+    if (panel) panel.classList.add('eliminated');
+    if (game) game.onOpponentUpdate(playerId, true);
+  }
 });
 
 socket.on('game:winner', ({ playerId, name }) => {
@@ -289,11 +388,12 @@ function startGame(mode, itemsEnabled, players) {
   const opponents = players.filter(p => p.id !== socket.id);
   $('my-name').textContent = me ? me.name : 'Tú';
 
-  // Reset UI elementos
   $('eliminated-overlay').classList.add('hidden');
   $('incoming-garbage').classList.add('hidden');
+  $('countdown-overlay').classList.add('hidden');
   $('magic-bar').classList.toggle('hidden', !itemsEnabled);
-  $('target-banner').classList.toggle('hidden', !itemsEnabled);
+  $('target-row').classList.toggle('hidden', !itemsEnabled);
+  $('effects-box').innerHTML = '';
 
   oppState = {};
   const oppWrap = $('opponents-wrap');
@@ -302,35 +402,17 @@ function startGame(mode, itemsEnabled, players) {
   const cellSize = opponents.length === 1 ? 16 : opponents.length === 2 ? 12 : 9;
   let selectedTargetId = opponents.length ? opponents[0].id : null;
 
-  function selectTarget(id) {
-    if (!oppState[id] || oppState[id].dead) return;
-    selectedTargetId = id;
-    document.querySelectorAll('.opponent-panel').forEach(p => {
-      p.classList.toggle('targeted', p.dataset.id === id);
-    });
-    updateTargetBanner();
-  }
-
-  function updateTargetBanner() {
-    if (!itemsEnabled) return;
-    const t = selectedTargetId && oppState[selectedTargetId];
-    const banner = $('target-banner');
-    if (!t) {
-      banner.textContent = '🎯 Sin objetivo';
-    } else {
-      banner.textContent = `🎯 Objetivo: ${t.name} (clic en panel rival o Tab para cambiar)`;
-    }
-  }
-
   opponents.forEach(opp => {
     const panel = document.createElement('div');
     panel.className = 'opponent-panel';
     panel.dataset.id = opp.id;
     panel.innerHTML = `
+      <span class="opp-target-badge">🎯</span>
       <div class="opp-header">
         <span class="opp-name">${escapeHtml(opp.name)}</span>
         <span class="opp-stats-mini">0 · 0L</span>
       </div>
+      <div class="opp-effects"></div>
       <canvas class="opp-canvas"></canvas>
     `;
     const canvas = panel.querySelector('canvas');
@@ -343,13 +425,38 @@ function startGame(mode, itemsEnabled, players) {
       board: Array.from({length: ROWS}, () => Array(COLS).fill(null)),
       score: 0, lines: 0,
       dead: false, disconnected: false,
+      effects: {},
       cellSize, canvas, ctx: canvas.getContext('2d'),
     };
     renderOpponent(opp.id);
   });
 
-  if (opponents.length) selectTarget(opponents[0].id);
-  updateTargetBanner();
+  function renderTargetRow() {
+    const row = $('target-row');
+    if (!itemsEnabled) { row.innerHTML = ''; return; }
+    row.innerHTML = `<span class="target-label">🎯 Objetivo:</span>` +
+      opponents.map(o => {
+        const dead = oppState[o.id] && oppState[o.id].dead;
+        return `<button class="target-chip ${o.id === selectedTargetId ? 'selected' : ''} ${dead ? 'dead' : ''}" data-id="${o.id}" ${dead ? 'disabled' : ''}>${escapeHtml(o.name)}</button>`;
+      }).join('');
+    row.querySelectorAll('button').forEach(b => b.onclick = () => selectTarget(b.dataset.id));
+  }
+
+  function updateTargetVisuals() {
+    document.querySelectorAll('.opponent-panel').forEach(p => {
+      p.classList.toggle('targeted', itemsEnabled && p.dataset.id === selectedTargetId);
+    });
+    renderTargetRow();
+  }
+
+  function selectTarget(id) {
+    if (!itemsEnabled) return;
+    if (!oppState[id] || oppState[id].dead) return;
+    selectedTargetId = id;
+    updateTargetVisuals();
+  }
+
+  if (itemsEnabled) updateTargetVisuals();
 
   // Inventario mágico
   const inventory = [null, null, null];
@@ -357,16 +464,18 @@ function startGame(mode, itemsEnabled, players) {
   function renderInventory() {
     document.querySelectorAll('.item-slot').forEach((el, i) => {
       const it = inventory[i];
+      const spell = it ? SPELLS[it] : null;
       el.classList.toggle('occupied', !!it);
       el.classList.toggle('empty', !it);
-      el.querySelector('.slot-icon').textContent = it ? SPELLS[it].icon : '·';
-      let nameEl = el.querySelector('.slot-name');
-      if (!nameEl) {
-        nameEl = document.createElement('span');
-        nameEl.className = 'slot-name';
-        el.appendChild(nameEl);
-      }
-      nameEl.textContent = it ? SPELLS[it].name : '';
+      el.querySelector('.slot-icon').textContent = spell ? spell.icon : '·';
+      const typeEl = el.querySelector('.slot-type');
+      typeEl.textContent = spell ? (spell.type === 'attack' ? 'ATQ' : 'DEF') : '';
+      typeEl.className = 'slot-type' + (spell ? ' ' + spell.type : '');
+      el.querySelector('.slot-name').textContent = spell ? spell.name : '';
+      el.querySelector('.slot-desc').textContent = spell ? spell.desc : '';
+      el.title = spell
+        ? `${spell.name} (${spell.type === 'attack' ? 'Ataque' : 'Defensa'}): ${spell.desc}. Pulsa ${i + 1} para usar.`
+        : '';
     });
   }
 
@@ -380,8 +489,41 @@ function startGame(mode, itemsEnabled, players) {
     toast(`✨ ¡Has obtenido ${SPELLS[key].icon} ${SPELLS[key].name}!`, 'success');
   }
 
+  // Estado local del juego
+  let board = Array.from({length: ROWS}, () => Array(COLS).fill(null));
+  let current = null, next = null, hold = null, canHold = true;
+  let score = 0, lines = 0, level = 1;
+  let dropTimer = 0, dropDelay = 800, lockTimer = 0;
+  let running = true, dead = false;
+  let phase = 'countdown';
+  let lastTime = performance.now();
+  let lastStateSent = 0;
+  let combo = 0;
+
+  let invertedTimer = 0;
+  let slowTimer = 0;
+  let shieldCharges = 0;
+  let pendingGarbage = 0;
+  let pendingGarbageTimer = 0;
+  let pendingHoles = 1;
+
+  // Animaciones
+  let particles = [];
+  let floatingTexts = [];
+  let flashRows = [];
+  let shakeTime = 0, shakeMag = 0;
+  let effectsUiTimer = 0;
+
+  const mobileTimers = [];
+  const keyListeners = { down: null, up: null };
+
+  function shake(t, m) {
+    shakeTime = Math.max(shakeTime, t);
+    shakeMag = Math.max(shakeMag, m);
+  }
+
   function useSpell(slotIdx) {
-    if (!itemsEnabled || !running) return;
+    if (!itemsEnabled || !running || phase !== 'playing') return;
     const it = inventory[slotIdx];
     if (!it) return;
     const spell = SPELLS[it];
@@ -394,16 +536,16 @@ function startGame(mode, itemsEnabled, players) {
       pendingGarbageTimer = 0;
       $('incoming-garbage').classList.add('hidden');
       toast(`🛡️ Escudo activado (bloqueará la próxima basura)`, 'success');
+      renderEffectsBox();
       return;
     }
 
-    // Ofensivo: necesita objetivo vivo
     let target = selectedTargetId && oppState[selectedTargetId];
     if (!target || target.dead) {
       const aliveOpp = Object.keys(oppState).find(id => !oppState[id].dead);
       if (!aliveOpp) return;
-      target = oppState[aliveOpp];
       selectedTargetId = aliveOpp;
+      updateTargetVisuals();
     }
 
     inventory[slotIdx] = null;
@@ -411,7 +553,6 @@ function startGame(mode, itemsEnabled, players) {
     socket.emit('game:item-use', { item: it, targetId: selectedTargetId });
   }
 
-  // Click en slots de magia
   document.querySelectorAll('.item-slot').forEach(el => {
     el.onclick = () => useSpell(parseInt(el.dataset.slot, 10));
   });
@@ -422,24 +563,6 @@ function startGame(mode, itemsEnabled, players) {
   canvas.width = COLS * CELL;
   canvas.height = ROWS * CELL;
   const ctx = canvas.getContext('2d');
-
-  let board = Array.from({length: ROWS}, () => Array(COLS).fill(null));
-  let current = null, next = null, hold = null, canHold = true;
-  let score = 0, lines = 0, level = 1;
-  let dropTimer = 0, dropDelay = 800, lockTimer = 0;
-  let running = true, dead = false, eliminated = false;
-  let lastTime = performance.now();
-  let lastStateSent = 0;
-  let keys = {};
-  let combo = 0;
-
-  // Estados de efectos
-  let invertedTimer = 0;   // controles invertidos
-  let slowTimer = 0;       // ralentizado
-  let shieldCharges = 0;   // escudos activos
-  let pendingGarbage = 0;  // basura entrante acumulada
-  let pendingGarbageTimer = 0;
-  let pendingHoles = 1;
 
   function randPiece() {
     if (itemsEnabled && Math.random() < 0.12) {
@@ -486,6 +609,11 @@ function startGame(mode, itemsEnabled, players) {
     return out;
   }
 
+  function updatePreviews() {
+    drawMiniPiece($('next-canvas'), next);
+    drawMiniPiece($('hold-canvas'), hold ? { type: hold, shape: SHAPES[hold] } : null);
+  }
+
   function sendState(force = false) {
     if (!force && !running) return;
     const now = performance.now();
@@ -493,52 +621,112 @@ function startGame(mode, itemsEnabled, players) {
     lastStateSent = now;
     $('my-score').textContent = score;
     $('my-lines').textContent = lines;
+    $('my-level').textContent = level;
     socket.emit('game:state', {
       board: encodeBoard(),
       score, lines, dead,
+      effects: {
+        slow: slowTimer > 0 ? Math.round(slowTimer * 10) / 10 : 0,
+        invert: invertedTimer > 0 ? Math.round(invertedTimer * 10) / 10 : 0,
+        shield: shieldCharges,
+      },
     });
   }
 
   function clearLines() {
-    let cleared = 0;
+    const clearedRows = [];
     for (let y = ROWS - 1; y >= 0; y--) {
-      if (board[y].every(c => c)) {
-        board.splice(y, 1);
-        board.unshift(Array(COLS).fill(null));
-        cleared++; y++;
-      }
+      if (board[y].every(c => c)) clearedRows.push(y);
     }
-    if (cleared) {
-      combo++;
-      score += [0, 100, 300, 500, 800][cleared] * level;
-      lines += cleared;
-      level = Math.floor(lines / 10) + 1;
-      dropDelay = Math.max(80, 800 - (level - 1) * 70);
+    if (!clearedRows.length) {
+      combo = 0;
+      return;
+    }
 
-      if (itemsEnabled) {
-        // Cada 3 líneas acumuladas (o cada clear si quieres más frecuencia) da hechizo
-        if (lines % 3 === 0 || cleared >= 3) giveRandomSpell();
-      }
-
-      if (mode !== 'coop') {
-        // 1 línea = 1 basura, 2 = 2, 3 = 3, 4 = 4 + bonus combo
-        const baseGarbage = cleared;
-        const comboBonus = Math.min(2, Math.max(0, combo - 1));
-        const garbage = Math.min(6, baseGarbage + comboBonus);
-        if (garbage > 0) {
-          socket.emit('game:garbage', { lines: garbage, holes: 1 });
+    // Partículas + flash en las filas afectadas
+    for (const y of clearedRows) {
+      for (let x = 0; x < COLS; x++) {
+        const t = board[y][x];
+        if (!t) continue;
+        for (let k = 0; k < 3; k++) {
+          particles.push({
+            x: x * CELL + CELL / 2,
+            y: y * CELL + CELL / 2,
+            vx: (Math.random() - 0.5) * 320,
+            vy: (Math.random() - 0.5) * 320 - 80,
+            life: 0.45 + Math.random() * 0.35,
+            maxLife: 0.8,
+            type: t,
+            size: 3 + Math.random() * 4,
+          });
         }
       }
-      sendState(true);
-    } else {
-      combo = 0;
+      flashRows.push({ y, life: 0.35 });
     }
+
+    // Eliminar filas (de abajo hacia arriba)
+    for (const y of clearedRows) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(null));
+    }
+
+    const cleared = clearedRows.length;
+    combo++;
+    const gained = [0, 100, 300, 500, 800][cleared] * level;
+    score += gained;
+    lines += cleared;
+    level = Math.floor(lines / 10) + 1;
+    dropDelay = Math.max(80, 800 - (level - 1) * 70);
+
+    // Popups
+    const avgY = clearedRows.reduce((a, b) => a + b, 0) / clearedRows.length;
+    floatingTexts.push({
+      x: (COLS * CELL) / 2,
+      y: avgY * CELL + CELL / 2,
+      text: `+${gained}`,
+      colorType: 'O',
+      life: 0.9,
+      maxLife: 0.9,
+      vy: -45,
+    });
+    if (combo > 1) {
+      floatingTexts.push({
+        x: (COLS * CELL) / 2,
+        y: avgY * CELL - 12,
+        text: `COMBO x${combo}`,
+        colorType: 'Z',
+        life: 1.0,
+        maxLife: 1.0,
+        vy: -35,
+      });
+    }
+
+    shake(0.12, 5);
+
+    if (itemsEnabled) {
+      if (lines % 3 === 0 || cleared >= 3) giveRandomSpell();
+    }
+
+    if (mode !== 'coop') {
+      const comboBonus = Math.min(2, Math.max(0, combo - 1));
+      const garbage = Math.min(6, cleared + comboBonus);
+      if (garbage > 0) {
+        const payload = { lines: garbage, holes: 1 };
+        if (itemsEnabled && selectedTargetId && oppState[selectedTargetId] && !oppState[selectedTargetId].dead) {
+          payload.targetId = selectedTargetId;
+        }
+        socket.emit('game:garbage', payload);
+      }
+    }
+    sendState(true);
   }
 
   function receiveGarbage(n, holes = 1) {
+    if (!running) return;
     if (shieldCharges > 0) {
       shieldCharges--;
       toast('🛡️ ¡Escudo ha bloqueado la basura!', 'success');
+      renderEffectsBox();
       return;
     }
     pendingGarbage += n;
@@ -552,9 +740,7 @@ function startGame(mode, itemsEnabled, players) {
   function applyPendingGarbage(n, holes = 1) {
     for (let i = 0; i < n; i++) {
       let gap2 = -1;
-      if (holes >= 2) {
-        gap2 = Math.floor(Math.random() * COLS);
-      }
+      if (holes >= 2) gap2 = Math.floor(Math.random() * COLS);
       const gap = Math.floor(Math.random() * COLS);
       const row = Array.from({length: COLS}, (_, x) => {
         if (x === gap) return null;
@@ -564,12 +750,13 @@ function startGame(mode, itemsEnabled, players) {
       board.shift();
       board.push(row);
     }
+    shake(0.1, 4);
     if (board[0].some(c => c)) finish(false);
     sendState(true);
   }
 
   function receiveItemEffect(type, fromName) {
-    if (!running) return;
+    if (!running || phase !== 'playing') return;
     if (type === 'rayo') {
       toast(`⚡ ¡${fromName} te lanza un Rayo! (+3 basura)`, 'error');
       receiveGarbage(3, 1);
@@ -579,9 +766,11 @@ function startGame(mode, itemsEnabled, players) {
     } else if (type === 'congelar') {
       slowTimer = 6;
       toast(`❄️ ¡${fromName} te ha congelado! Caída ralentizada 6s`, 'error');
+      renderEffectsBox();
     } else if (type === 'invertir') {
       invertedTimer = 5;
       toast(`🔄 ¡${fromName} te ha invertido los controles 5s!`, 'error');
+      renderEffectsBox();
     }
   }
 
@@ -590,10 +779,10 @@ function startGame(mode, itemsEnabled, players) {
     next = randPiece();
     canHold = true; lockTimer = 0;
     if (current.type === 'M') {
-      // La caja mágica se coloca en el centro
       current.x = Math.floor((COLS - 1) / 2);
       current.y = 0;
     }
+    updatePreviews();
     if (collides(current)) finish(false);
   }
 
@@ -602,7 +791,6 @@ function startGame(mode, itemsEnabled, players) {
     merge(current);
     if (wasMagic && itemsEnabled) {
       giveRandomSpell();
-      // Desaparece la caja mágica del tablero para no obstruir
       for (let y = 0; y < ROWS; y++)
         for (let x = 0; x < COLS; x++)
           if (board[y][x] === 'M') board[y][x] = null;
@@ -624,6 +812,7 @@ function startGame(mode, itemsEnabled, players) {
     }
   }
   function hardDrop() {
+    if (!current) return;
     let d = 0;
     while (!collides(current, 0, 1)) { current.y++; d++; }
     score += d * 2;
@@ -643,11 +832,27 @@ function startGame(mode, itemsEnabled, players) {
       next = randPiece();
     }
     canHold = false;
+    updatePreviews();
     if (collides(current)) finish(false);
   }
 
+  function renderEffectsBox() {
+    const box = $('effects-box');
+    let html = '';
+    if (INCOGNITO) {
+      if (slowTimer > 0) html += `<span class="effect-badge slow">LENTO ${Math.ceil(slowTimer)}s</span>`;
+      if (invertedTimer > 0) html += `<span class="effect-badge invert">INV ${Math.ceil(invertedTimer)}s</span>`;
+      if (shieldCharges > 0) html += `<span class="effect-badge shield">ESC x${shieldCharges}</span>`;
+    } else {
+      if (slowTimer > 0) html += `<span class="effect-badge slow">❄️ ${Math.ceil(slowTimer)}s</span>`;
+      if (invertedTimer > 0) html += `<span class="effect-badge invert">🔄 ${Math.ceil(invertedTimer)}s</span>`;
+      if (shieldCharges > 0) html += `<span class="effect-badge shield">🛡️ x${shieldCharges}</span>`;
+    }
+    box.innerHTML = html;
+  }
+
   function update(dt) {
-    if (!current || !running) return;
+    if (!current) return;
 
     if (invertedTimer > 0) invertedTimer = Math.max(0, invertedTimer - dt);
     if (slowTimer > 0) slowTimer = Math.max(0, slowTimer - dt);
@@ -664,6 +869,12 @@ function startGame(mode, itemsEnabled, players) {
       }
     }
 
+    effectsUiTimer -= dt;
+    if (effectsUiTimer <= 0) {
+      effectsUiTimer = 0.1;
+      renderEffectsBox();
+    }
+
     dropTimer += dt * 1000;
     const effectiveDelay = dropDelay * (slowTimer > 0 ? 2 : 1);
     if (dropTimer >= effectiveDelay) {
@@ -674,6 +885,28 @@ function startGame(mode, itemsEnabled, players) {
         if (lockTimer >= 500) lock();
       }
     }
+  }
+
+  function animate(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 520 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const f = floatingTexts[i];
+      f.y += f.vy * dt;
+      f.life -= dt;
+      if (f.life <= 0) floatingTexts.splice(i, 1);
+    }
+    for (let i = flashRows.length - 1; i >= 0; i--) {
+      flashRows[i].life -= dt;
+      if (flashRows[i].life <= 0) flashRows.splice(i, 1);
+    }
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
   }
 
   function drawBlock(x, y, color) {
@@ -688,8 +921,19 @@ function startGame(mode, itemsEnabled, players) {
 
   function render() {
     const pal = getPalette();
+
+    let ox = 0, oy = 0;
+    if (shakeTime > 0) {
+      const m = shakeMag * Math.min(1, shakeTime / 0.2);
+      ox = (Math.random() - 0.5) * m;
+      oy = (Math.random() - 0.5) * m;
+    }
+    ctx.save();
+    ctx.translate(ox, oy);
+
     ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
+    ctx.fillRect(-10, -10, COLS * CELL + 20, ROWS * CELL + 20);
+
     ctx.strokeStyle = pal.grid;
     for (let i = 0; i <= COLS; i++) {
       ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, ROWS * CELL); ctx.stroke();
@@ -697,6 +941,7 @@ function startGame(mode, itemsEnabled, players) {
     for (let i = 0; i <= ROWS; i++) {
       ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(COLS * CELL, i * CELL); ctx.stroke();
     }
+
     for (let y = 0; y < ROWS; y++)
       for (let x = 0; x < COLS; x++)
         if (board[y][x]) drawBlock(x, y, pal.colors[board[y][x]] || '#999');
@@ -704,7 +949,7 @@ function startGame(mode, itemsEnabled, players) {
     if (current) {
       let gy = 0;
       while (!collides(current, 0, gy + 1)) gy++;
-      ctx.strokeStyle = pal.colors[current.type] || '#ffdd57';
+      ctx.strokeStyle = pal.colors[current.type] || pal.popup;
       ctx.globalAlpha = pal.ghostAlpha;
       ctx.lineWidth = 2;
       for (let y = 0; y < current.shape.length; y++)
@@ -715,15 +960,81 @@ function startGame(mode, itemsEnabled, players) {
       for (let y = 0; y < current.shape.length; y++)
         for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y >= 0)
-            drawBlock(current.x + x, current.y + y, pal.colors[current.type] || '#ffdd57');
+            drawBlock(current.x + x, current.y + y, pal.colors[current.type] || pal.popup);
     }
+
+    // Flash de líneas
+    for (const fr of flashRows) {
+      const alpha = Math.max(0, fr.life / 0.35);
+      ctx.fillStyle = pal.flash;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillRect(0, fr.y * CELL, COLS * CELL, CELL);
+    }
+    ctx.globalAlpha = 1;
+
+    // Partículas
+    for (const p of particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      const color = pal.colors[p.type] || pal.colors.G;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      if (pal.particleGlow > 0) { ctx.shadowColor = color; ctx.shadowBlur = pal.particleGlow; }
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+
+    // Textos flotantes
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const f of floatingTexts) {
+      const alpha = Math.max(0, f.life / f.maxLife);
+      ctx.globalAlpha = alpha;
+      const color = pal.colors[f.colorType] || pal.popup;
+      ctx.fillStyle = color;
+      if (pal.particleGlow > 0) { ctx.shadowColor = color; ctx.shadowBlur = 12; }
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.restore();
+  }
+
+  function runCountdown() {
+    const el = $('countdown-overlay');
+    el.classList.remove('hidden');
+    let n = 3;
+    function step() {
+      if (!running) { el.classList.add('hidden'); return; }
+      if (n > 0) {
+        el.textContent = String(n);
+        el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+        n--;
+        setTimeout(step, 700);
+      } else {
+        el.textContent = '¡YA!';
+        el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+        setTimeout(() => {
+          if (!running) { el.classList.add('hidden'); return; }
+          el.classList.add('hidden');
+          phase = 'playing';
+          lastTime = performance.now();
+        }, 500);
+      }
+    }
+    step();
   }
 
   function loop(now) {
     if (!running) return;
-    const dt = (now - lastTime) / 1000;
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
-    update(dt);
+    if (phase === 'playing') update(dt);
+    animate(dt);
     render();
     if (now - lastStateSent > 150) {
       lastStateSent = now;
@@ -735,12 +1046,19 @@ function startGame(mode, itemsEnabled, players) {
   function finish(won) {
     if (!running) return;
     running = false;
+    phase = 'finished';
     if (!won) {
       dead = true;
       $('eliminated-overlay').classList.remove('hidden');
     }
     sendState(true);
     if (mode !== 'coop' && !won) socket.emit('game:over');
+
+    mobileTimers.forEach(clearInterval);
+    mobileTimers.length = 0;
+    if (keyListeners.down) window.removeEventListener('keydown', keyListeners.down);
+    if (keyListeners.up) window.removeEventListener('keyup', keyListeners.up);
+    $('countdown-overlay').classList.add('hidden');
 
     if (mode === 'duel' || mode === 'coop') {
       toast(won ? '¡Victoria!' : 'Top out. Pulsa "Salir" para volver al lobby', won ? 'success' : 'error');
@@ -751,14 +1069,14 @@ function startGame(mode, itemsEnabled, players) {
         }
       }, 800);
     } else {
-      // Battle Royale
       if (!won) toast('💀 Has sido eliminado. Esperando a que acabe la partida...', 'error');
     }
   }
 
-  window.addEventListener('keydown', e => {
-    keys[e.key] = true;
+  // Teclado
+  const onKeyDown = (e) => {
     if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+    if (!running || phase !== 'playing') return;
 
     if (itemsEnabled) {
       if (e.key === '1') { useSpell(0); return; }
@@ -775,8 +1093,6 @@ function startGame(mode, itemsEnabled, players) {
       }
     }
 
-    if (!running) return;
-
     let key = e.key;
     if (invertedTimer > 0) {
       if (key === 'ArrowLeft') key = 'ArrowRight';
@@ -789,27 +1105,81 @@ function startGame(mode, itemsEnabled, players) {
     else if (key === 'ArrowRight' || key === 'd') tryMove(1);
     else if (key === 'ArrowUp' || key === 'w') tryRotate();
     else if (key === 'ArrowDown' || key === 's') {
-      if (!collides(current, 0, 1)) { current.y++; score += 1; }
+      if (current && !collides(current, 0, 1)) { current.y++; score += 1; }
     }
     else if (key === ' ') hardDrop();
     else if (key === 'c' || key === 'C') holdPiece();
-  });
-  window.addEventListener('keyup', e => { keys[e.key] = false; });
+  };
+  const onKeyUp = (e) => {};
 
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  keyListeners.down = onKeyDown;
+  keyListeners.up = onKeyUp;
+
+  // Controles táctiles (solo se muestran vía CSS en móvil)
+  function bindMobileBtn(id, fn, repeat) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    let int = null;
+    const start = (e) => {
+      e.preventDefault();
+      if (!running || phase !== 'playing') return;
+      fn();
+      if (repeat) {
+        clearInterval(int);
+        int = setInterval(() => {
+          if (running && phase === 'playing') fn();
+        }, 90);
+        mobileTimers.push(int);
+      }
+    };
+    const stop = (e) => {
+      if (e) e.preventDefault();
+      clearInterval(int);
+      int = null;
+    };
+    btn.onpointerdown = start;
+    btn.onpointerup = stop;
+    btn.onpointercancel = stop;
+    btn.onpointerleave = stop;
+    btn.oncontextmenu = (e) => e.preventDefault();
+  }
+
+  bindMobileBtn('btn-left', () => tryMove(-1), true);
+  bindMobileBtn('btn-right', () => tryMove(1), true);
+  bindMobileBtn('btn-down', () => {
+    if (current && !collides(current, 0, 1)) { current.y++; score += 1; }
+  }, true);
+  bindMobileBtn('btn-rotate', () => tryRotate(), false);
+  bindMobileBtn('btn-drop', () => hardDrop(), false);
+  bindMobileBtn('btn-hold', () => holdPiece(), false);
+
+  // Arranque
   next = randPiece();
   spawn();
+  sendState(true);
   requestAnimationFrame(loop);
+  runCountdown();
 
   game = {
     receiveGarbage,
     receiveItemEffect,
     finish(won) { finish(won); },
     stop() { running = false; },
-    rerender() { render(); },
+    rerender() {
+      render();
+      renderEffectsBox();
+      Object.keys(oppState).forEach(updateOppEffectsDom);
+      updatePreviews();
+    },
     onOpponentUpdate(playerId, isDead) {
-      if (selectedTargetId === playerId && isDead) {
-        const nextAlive = Object.keys(oppState).find(id => !oppState[id].dead);
-        if (nextAlive) selectTarget(nextAlive);
+      if (itemsEnabled) {
+        if (selectedTargetId === playerId && isDead) {
+          const nextAlive = Object.keys(oppState).find(id => !oppState[id].dead);
+          if (nextAlive) selectedTargetId = nextAlive;
+        }
+        updateTargetVisuals();
       }
       if (mode === 'duel' && isDead && running) {
         toast('¡Tu rival ha hecho top out! Ganas', 'success');
@@ -824,6 +1194,11 @@ function startGame(mode, itemsEnabled, players) {
         finish(true);
       } else {
         running = false;
+        phase = 'finished';
+        mobileTimers.forEach(clearInterval);
+        mobileTimers.length = 0;
+        if (keyListeners.down) window.removeEventListener('keydown', keyListeners.down);
+        if (keyListeners.up) window.removeEventListener('keyup', keyListeners.up);
         toast(`👑 Ganador: ${name}`, 'info');
         setTimeout(() => {
           if (confirm(`👑 Ganador: ${name}. ¿Volver al lobby?`)) {
