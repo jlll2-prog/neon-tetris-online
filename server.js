@@ -114,6 +114,12 @@ io.on('connection', (socket) => {
     socket.to(code).emit('game:garbage', { fromId: socket.id, lines });
   });
 
+    socket.on('game:state', (state) => {
+    const code = socket.data.roomCode;
+    if (!code) return;
+    socket.to(code).emit('game:state', { playerId: socket.id, ...state });
+  });
+
   socket.on('game:over', () => {
     const code = socket.data.roomCode;
     if (!code) return;
