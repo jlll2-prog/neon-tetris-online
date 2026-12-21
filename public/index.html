@@ -7,10 +7,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<button id="incognito-btn" class="incognito-toggle" title="Modo discreto">🕶️</button>
+<div class="top-controls">
+  <button id="mute-btn" title="Silenciar">🔊</button>
+  <button id="help-btn" title="Controles del juego">?</button>
+  <button id="incognito-btn" title="Modo discreto">🕶️</button>
+</div>
 <div id="ping-display" class="ping-floating">--</div>
-<div id="app">
 
+<div id="app">
   <div class="screen" id="lobby-screen">
     <header>
       <h1 id="main-title">NEON ARCADE</h1>
@@ -26,6 +30,7 @@
         <input id="name-input" placeholder="Tu nombre" maxlength="16" />
         <label class="field-label">Juego</label>
         <select id="game-select"></select>
+        <div id="game-stats" class="game-stats"></div>
         <label class="field-label">Modo</label>
         <select id="mode-select"></select>
         <label class="field-label">Jugadores</label>
@@ -64,14 +69,24 @@
     <div id="game-container"></div>
     <div class="game-chat-log" id="game-chat-log"></div>
     <div class="game-chat-input">
-      <input id="game-chat-input" placeholder="Mensaje (Enter para enviar)" maxlength="200" />
+      <input id="game-chat-input" placeholder="Mensaje (Enter)" maxlength="200" />
       <button id="game-chat-send" class="btn btn-small">Enviar</button>
     </div>
   </div>
-
 </div>
+
 <div id="gameover-root"></div>
+
+<div id="help-modal" class="modal-overlay hidden">
+  <div class="modal-content">
+    <button class="modal-close" id="help-close">✕</button>
+    <h3 id="help-title">Controles</h3>
+    <ul id="help-controls"></ul>
+  </div>
+</div>
+
 <script src="/socket.io/socket.io.js"></script>
+<script src="games/audio.js"></script>
 <script src="games/registry.js"></script>
 <script src="games/tetris.js"></script>
 <script src="games/pubble.js"></script>
