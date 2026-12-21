@@ -319,4 +319,30 @@ body.incognito .side-block { background:#ffffff !important; border-color:#dddddd
 body.incognito .side-label { color:#666 !important; }
 body.incognito .mini-canvas { background:#ffffff !important; border:1px solid #dddddd !important; }
 body.incognito .stat-row { color:#888 !important; }
-body.incognito .stat-row span:last-child { color:#
+body.incognito .stat-row span:last-child { color:#333 !important; }
+body.incognito .effect-badge { color:#444 !important; border-color:#cccccc !important; background:#f5f5f5 !important; box-shadow:none !important; }
+body.incognito .opponent-panel { background:#ffffff !important; border-color:#dddddd !important; box-shadow:none !important; }
+body.incognito .opponent-panel.targeted { border-color:#666 !important; box-shadow:none !important; }
+body.incognito .opp-name { color:#333 !important; }
+body.incognito .opp-stats-mini { color:#888 !important; }
+body.incognito .opp-effect { color:#555 !important; background:#f0f0f0 !important; }
+body.incognito .opp-canvas { background:#ffffff !important; box-shadow:none !important; border:1px solid #dddddd !important; }
+body.incognito .magic-bar .item-slot { background:#ffffff !important; border-color:#cccccc !important; color:#333 !important; box-shadow:none !important; }
+body.incognito .magic-bar .item-slot.occupied { border-color:#555 !important; }
+body.incognito .slot-name { color:#333 !important; }
+body.incognito .slot-desc { color:#777 !important; }
+body.incognito .slot-key { color:#888 !important; }
+body.incognito .slot-type.attack { background:#f5f5f5 !important; color:#333 !important; border-color:#cccccc !important; }
+body.incognito .slot-type.defense { background:#f5f5f5 !important; color:#333 !important; border-color:#cccccc !important; }
+body.incognito .target-row .target-label { color:#666 !important; }
+body.incognito .target-chip { background:#ffffff !important; border-color:#cccccc !important; color:#555 !important; box-shadow:none !important; }
+body.incognito .target-chip.selected { border-color:#333 !important; color:#333 !important; background:#f0f0f0 !important; }
+body.incognito .countdown-overlay { background:rgba(255,255,255,0.75) !important; color:#333 !important; text-shadow:none !important; }
+body.incognito .incoming-garbage { background:#555 !important; color:#fff !important; box-shadow:none !important; }
+body.incognito .eliminated-overlay { background:rgba(255,255,255,0.9) !important; color:#444 !important; }
+body.incognito .mbtn { background:#ffffff !important; border-color:#cccccc !important; color:#333 !important; }
+body.incognito .mbtn:active { background:#eeeeee !important; }
+body.incognito .toast { background:#ffffff !important; border-color:#cccccc !important; color:#333 !important; }
+body.incognito .toast.success, body.incognito .toast.error { border-color:#cccccc !important; color:#333 !important; }
+body.incognito .incognito-toggle { background:#ffffff !important; border-color:#cccccc !important; color:#888 !important; opacity:0.4 !important; }
+body.incognito .incognito-toggle:hover { opacity:1 !important; color:#333 !important; }
