@@ -3,17 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neon Tetris Online</title>
+<title>Neon Arcade</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <button id="incognito-btn" class="incognito-toggle" title="Modo discreto">🕶️</button>
+<div id="ping-display" class="ping-floating">--</div>
 <div id="app">
 
   <div class="screen" id="lobby-screen">
     <header>
-      <h1 id="main-title">NEON TETRIS</h1>
-      <p id="main-subtitle">Multijugador online · Salas en tiempo real</p>
+      <h1 id="main-title">NEON ARCADE</h1>
+      <p id="main-subtitle">Portal de minijuegos retro · Multijugador online</p>
     </header>
     <div class="lobby-grid">
       <div class="panel">
@@ -23,20 +24,13 @@
       <div class="panel">
         <h2>🎮 Crear sala</h2>
         <input id="name-input" placeholder="Tu nombre" maxlength="16" />
-        <select id="mode-select">
-          <option value="duel">⚔️ Duelo 1v1</option>
-          <option value="royale">👑 Battle Royale</option>
-          <option value="coop">🤝 Cooperativo</option>
-        </select>
-        <select id="max-select">
-          <option value="2">2 jugadores</option>
-          <option value="3">3 jugadores</option>
-          <option value="4">4 jugadores</option>
-        </select>
-        <label class="checkbox-row">
-          <input type="checkbox" id="items-check" />
-          <span>✨ Con objetos mágicos</span>
-        </label>
+        <label class="field-label">Juego</label>
+        <select id="game-select"></select>
+        <label class="field-label">Modo</label>
+        <select id="mode-select"></select>
+        <label class="field-label">Jugadores</label>
+        <select id="max-select"></select>
+        <div id="options-area"></div>
         <button id="create-btn" class="btn btn-primary">Crear sala</button>
 
         <h2>🔗 Unirse por código</h2>
@@ -51,10 +45,15 @@
       <h2>Sala <span id="room-code">──────</span>
         <button id="copy-code-btn" class="btn-copy" title="Copiar código">📋</button>
       </h2>
-      <span id="room-mode-label">Duelo</span>
+      <span id="room-mode-label">—</span>
     </div>
     <div id="room-players"></div>
     <div id="room-hint" class="room-hint"></div>
+    <div class="room-chat-log" id="room-chat-log"></div>
+    <div class="room-chat-input">
+      <input id="room-chat-input" placeholder="Escribe un mensaje..." maxlength="200" />
+      <button id="room-chat-send" class="btn btn-small">Enviar</button>
+    </div>
     <div class="room-actions">
       <button id="ready-btn" class="btn btn-primary">MARCAR LISTO</button>
       <button id="leave-btn" class="btn btn-ghost">Salir</button>
@@ -62,93 +61,20 @@
   </div>
 
   <div class="screen hidden" id="game-screen">
-    <div class="game-layout">
-      <aside class="side-panel">
-        <div class="side-block">
-          <div class="side-label">SIGUIENTE</div>
-          <canvas id="next-canvas" class="mini-canvas" width="96" height="96"></canvas>
-        </div>
-        <div class="side-block">
-          <div class="side-label">GUARDADA</div>
-          <canvas id="hold-canvas" class="mini-canvas" width="96" height="96"></canvas>
-        </div>
-        <div class="side-block stats-block">
-          <div class="stat-row"><span>PUNTOS</span><span id="my-score">0</span></div>
-          <div class="stat-row"><span>LÍNEAS</span><span id="my-lines">0</span></div>
-          <div class="stat-row"><span>NIVEL</span><span id="my-level">1</span></div>
-          <div class="stat-row"><span>PING</span><span id="ping-display">--</span></div>
-        </div>
-        <div class="side-block emote-block">
-          <div class="side-label">EMOTES</div>
-          <div class="emote-bar">
-            <button class="emote-btn" data-msg="¡GG!">GG</button>
-            <button class="emote-btn" data-msg="👏">👏</button>
-            <button class="emote-btn" data-msg="😂">😂</button>
-            <button class="emote-btn" data-msg="😱">😱</button>
-            <button class="emote-btn" data-msg="🔥">🔥</button>
-          </div>
-        </div>
-        <div id="effects-box" class="effects-box"></div>
-        <button id="pause-btn" class="btn-pause-side" title="Pausa (P)">⏸ Pausa</button>
-      </aside>
-
-      <div class="board-wrap">
-        <div class="board-title"><span id="my-name">Tú</span></div>
-        <div class="board-canvas-wrap" id="board-wrap-el">
-          <canvas id="my-board-canvas"></canvas>
-          <div id="incoming-garbage" class="incoming-garbage hidden">
-            <div class="garbage-bar"><div class="garbage-fill"></div></div>
-            <div class="garbage-text">⚠️ +0 basura entrante</div>
-          </div>
-          <div id="eliminated-overlay" class="eliminated-overlay hidden">💀 ELIMINADO</div>
-          <div id="countdown-overlay" class="countdown-overlay hidden"></div>
-          <div id="reconnect-overlay" class="reconnect-overlay hidden">
-            <div class="reconnect-box">
-              <div class="reconnect-spinner"></div>
-              <div class="reconnect-text">RECONECTANDO...</div>
-            </div>
-          </div>
-          <div id="pause-overlay" class="pause-overlay hidden">
-            <div class="pause-box">
-              <div class="pause-title">⏸ PAUSA</div>
-              <div class="pause-hint">Pulsa P para continuar</div>
-            </div>
-          </div>
-        </div>
-        <div id="target-row" class="target-row hidden"></div>
-        <div id="magic-bar" class="magic-bar hidden">
-          <div class="item-slot empty" data-slot="0">
-            <span class="slot-key">1</span><span class="slot-type"></span>
-            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
-          </div>
-          <div class="item-slot empty" data-slot="1">
-            <span class="slot-key">2</span><span class="slot-type"></span>
-            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
-          </div>
-          <div class="item-slot empty" data-slot="2">
-            <span class="slot-key">3</span><span class="slot-type"></span>
-            <span class="slot-icon">·</span><span class="slot-name"></span><span class="slot-desc"></span>
-          </div>
-        </div>
-        <div class="my-controls-hint desktop-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold · P pausa · 1/2/3 objetos · Tab objetivo</div>
-        <div class="my-controls-hint mobile-hint">Elige objetivo arriba y toca 1/2/3 para atacar</div>
-        <div id="mobile-controls" class="mobile-controls">
-          <button id="btn-left" class="mbtn">◀</button>
-          <button id="btn-rotate" class="mbtn">⟳</button>
-          <button id="btn-right" class="mbtn">▶</button>
-          <button id="btn-down" class="mbtn">▼</button>
-          <button id="btn-drop" class="mbtn">⤓</button>
-          <button id="btn-hold" class="mbtn">H</button>
-        </div>
-      </div>
-
-      <div class="opponents-wrap" id="opponents-wrap"></div>
+    <div id="game-container"></div>
+    <div class="game-chat-log" id="game-chat-log"></div>
+    <div class="game-chat-input">
+      <input id="game-chat-input" placeholder="Mensaje (Enter para enviar)" maxlength="200" />
+      <button id="game-chat-send" class="btn btn-small">Enviar</button>
     </div>
   </div>
 
 </div>
 <div id="gameover-root"></div>
 <script src="/socket.io/socket.io.js"></script>
+<script src="games/registry.js"></script>
+<script src="games/tetris.js"></script>
+<script src="games/pubble.js"></script>
 <script src="client.js"></script>
 </body>
 </html>
