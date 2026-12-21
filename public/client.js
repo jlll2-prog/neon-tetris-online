@@ -7,14 +7,22 @@ let game = null;
 let oppState = {};
 let INCOGNITO = false;
 
-// ═══ Paletas ═══
+const SPELLS = {
+  rayo:      { icon:'⚡', name:'Rayo',      color:'#ffdd57' },
+  terremoto: { icon:'🧱', name:'Terremoto', color:'#fb923c' },
+  congelar:  { icon:'❄️', name:'Congelar',  color:'#67e8f9' },
+  invertir:  { icon:'🔄', name:'Invertir',  color:'#a855f7' },
+  escudo:    { icon:'🛡️', name:'Escudo',    color:'#22c55e' },
+};
+const SPELL_KEYS = Object.keys(SPELLS);
+
 function getPalette() {
   if (INCOGNITO) {
     return {
       bg: '#ffffff',
       grid: 'rgba(0,0,0,0.06)',
       border: 'rgba(0,0,0,0.15)',
-      colors: { I:'#4a4a4a', O:'#555555', T:'#606060', S:'#6a6a6a', Z:'#3a3a3a', J:'#757575', L:'#808080', G:'#aaaaaa' },
+      colors: { I:'#4a4a4a', O:'#555555', T:'#606060', S:'#6a6a6a', Z:'#3a3a3a', J:'#757575', L:'#808080', G:'#aaaaaa', M:'#222222' },
       glow: 0,
       topHighlight: 'rgba(0,0,0,0.12)',
       ghostAlpha: 0.25,
@@ -24,38 +32,30 @@ function getPalette() {
     bg: '#0a0e1a',
     grid: 'rgba(59,130,246,0.08)',
     border: 'rgba(59,130,246,0.35)',
-    colors: { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c', G:'#64748b' },
+    colors: { I:'#67e8f9', O:'#ffdd57', T:'#a855f7', S:'#22c55e', Z:'#f43f5e', J:'#3b82f6', L:'#fb923c', G:'#64748b', M:'#f472b6' },
     glow: 8,
     topHighlight: 'rgba(255,255,255,0.3)',
     ghostAlpha: 0.3,
   };
 }
 
-// ═══ Modo incógnito ═══
 function applyIncognito(on) {
   INCOGNITO = !!on;
   document.body.classList.toggle('incognito', INCOGNITO);
   localStorage.setItem('incognito', INCOGNITO ? '1' : '0');
-
   document.title = INCOGNITO ? 'Documento sin título - Word' : 'Neon Tetris Online';
-
   const title = $('main-title');
   if (title) title.textContent = INCOGNITO ? 'Documento sin título' : 'NEON TETRIS';
   const sub = $('main-subtitle');
   if (sub) sub.textContent = INCOGNITO ? 'Hoja de cálculo · 3 columnas' : 'Multijugador online · Salas en tiempo real';
-
   const btn = $('incognito-btn');
   btn.textContent = INCOGNITO ? '☀' : '🕶️';
   btn.title = INCOGNITO ? 'Volver al modo normal' : 'Modo discreto';
-
-  // Refrescar canvas de oponentes al instante
   Object.keys(oppState).forEach(renderOpponent);
   if (game && game.rerender) game.rerender();
 }
-
 $('incognito-btn').onclick = () => applyIncognito(!INCOGNITO);
 
-// ═══ Pantallas / utilidades ═══
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', s.id !== id));
 }
@@ -66,7 +66,7 @@ function toast(msg, type = 'info') {
   el.textContent = msg;
   document.body.appendChild(el);
   setTimeout(() => el.classList.add('show'), 10);
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 3000);
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 3200);
 }
 
 function escapeHtml(s) {
@@ -77,10 +77,11 @@ function escapeHtml(s) {
 socket.on('lobby:update', rooms => {
   const list = $('room-list');
   if (!rooms.length) { list.innerHTML = '<div class="empty">No hay salas. ¡Crea la primera!</div>'; return; }
+  const modeLabel = m => m === 'royale' ? '👑 Battle Royale' : m === 'coop' ? '🤝 Cooperativo' : '⚔️ Duelo';
   list.innerHTML = rooms.map(r => `
     <div class="room-card">
       <div class="room-info">
-        <div class="room-mode">${r.mode === 'duel' ? '⚔️ Duelo' : '🤝 Cooperativo'}</div>
+        <div class="room-mode">${modeLabel(r.mode)} ${r.items ? '✨' : ''}</div>
         <div class="room-count">${r.players.length}/${r.maxPlayers} jugadores</div>
       </div>
       <div class="room-code">${r.code}</div>
@@ -93,7 +94,8 @@ socket.on('lobby:update', rooms => {
 function enterRoom(room) {
   currentRoom = room; isReady = false;
   $('room-code').textContent = room.code;
-  $('room-mode-label').textContent = room.mode === 'duel' ? '⚔️ Duelo' : '🤝 Cooperativo';
+  const modeLabel = room.mode === 'royale' ? '👑 Battle Royale' : room.mode === 'coop' ? '🤝 Cooperativo' : '⚔️ Duelo';
+  $('room-mode-label').textContent = `${modeLabel}${room.items ? ' · ✨ Objetos' : ''}`;
   renderRoom(room);
   $('ready-btn').textContent = 'MARCAR LISTO';
   $('ready-btn').classList.remove('ready');
@@ -116,7 +118,10 @@ function renderRoom(room) {
 $('create-btn').onclick = () => {
   const name = $('name-input').value.trim() || 'Anónimo';
   socket.emit('room:create', {
-    name, mode: $('mode-select').value, maxPlayers: parseInt($('max-select').value),
+    name,
+    mode: $('mode-select').value,
+    maxPlayers: parseInt($('max-select').value),
+    items: $('items-check').checked,
   }, res => {
     if (!res.ok) return toast(res.error, 'error');
     enterRoom(res.room);
@@ -183,7 +188,6 @@ function decodeBoard(str) {
   return b;
 }
 
-// ═══ Render de oponentes ═══
 function renderOpponent(playerId) {
   const opp = oppState[playerId];
   if (!opp) return;
@@ -226,13 +230,24 @@ function renderOpponent(playerId) {
   }
 }
 
-// ═══ Eventos de partida ═══
-socket.on('game:start', ({ mode, players }) => {
+// ═══ Eventos socket de partida ═══
+socket.on('game:start', ({ mode, items, players }) => {
   show('game-screen');
-  startGame(mode, players);
+  startGame(mode, items, players);
 });
 
-socket.on('game:garbage', ({ lines }) => { if (game) game.receiveGarbage(lines); });
+socket.on('game:garbage', ({ lines, holes }) => {
+  if (game) game.receiveGarbage(lines, holes);
+});
+
+socket.on('game:item-effect', ({ type, fromName }) => {
+  if (game) game.receiveItemEffect(type, fromName);
+});
+
+socket.on('game:item-sent', ({ type, targetName }) => {
+  const sp = SPELLS[type];
+  toast(`${sp ? sp.icon : '✨'} ${sp ? sp.name : type} lanzado a ${targetName}`, 'success');
+});
 
 socket.on('game:state', ({ playerId, board, score, lines, dead }) => {
   const opp = oppState[playerId];
@@ -242,32 +257,71 @@ socket.on('game:state', ({ playerId, board, score, lines, dead }) => {
   opp.lines = lines;
   opp.dead = dead;
   const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
-  if (panel) panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
+  if (panel) {
+    panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
+    panel.classList.toggle('eliminated', !!dead);
+  }
   renderOpponent(playerId);
+  if (game) game.onOpponentUpdate(playerId, dead);
 });
 
 socket.on('game:opponent-over', ({ playerId }) => {
   const opp = oppState[playerId];
   if (opp) { opp.dead = true; renderOpponent(playerId); }
-  if (game) { toast('¡Tu rival ha hecho top out! Ganas', 'success'); game.finish(true); }
+  const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
+  if (panel) panel.classList.add('eliminated');
+  if (game) game.onOpponentUpdate(playerId, true);
 });
 
 socket.on('game:player-left', ({ playerId }) => {
   const opp = oppState[playerId];
   if (opp) { opp.dead = true; opp.disconnected = true; renderOpponent(playerId); }
-  if (game) { toast('Tu rival ha abandonado. Ganas', 'success'); game.finish(true); }
+  if (game) game.onOpponentUpdate(playerId, true);
 });
 
-// ═══ Motor del juego ═══
-function startGame(mode, players) {
+socket.on('game:winner', ({ playerId, name }) => {
+  if (game) game.onWinner(playerId, name);
+});
+
+// ═══ Motor de juego ═══
+function startGame(mode, itemsEnabled, players) {
   const me = players.find(p => p.id === socket.id);
   const opponents = players.filter(p => p.id !== socket.id);
   $('my-name').textContent = me ? me.name : 'Tú';
 
+  // Reset UI elementos
+  $('eliminated-overlay').classList.add('hidden');
+  $('incoming-garbage').classList.add('hidden');
+  $('magic-bar').classList.toggle('hidden', !itemsEnabled);
+  $('target-banner').classList.toggle('hidden', !itemsEnabled);
+
   oppState = {};
   const oppWrap = $('opponents-wrap');
   oppWrap.innerHTML = '';
+
   const cellSize = opponents.length === 1 ? 16 : opponents.length === 2 ? 12 : 9;
+  let selectedTargetId = opponents.length ? opponents[0].id : null;
+
+  function selectTarget(id) {
+    if (!oppState[id] || oppState[id].dead) return;
+    selectedTargetId = id;
+    document.querySelectorAll('.opponent-panel').forEach(p => {
+      p.classList.toggle('targeted', p.dataset.id === id);
+    });
+    updateTargetBanner();
+  }
+
+  function updateTargetBanner() {
+    if (!itemsEnabled) return;
+    const t = selectedTargetId && oppState[selectedTargetId];
+    const banner = $('target-banner');
+    if (!t) {
+      banner.textContent = '🎯 Sin objetivo';
+    } else {
+      banner.textContent = `🎯 Objetivo: ${t.name} (clic en panel rival o Tab para cambiar)`;
+    }
+  }
+
   opponents.forEach(opp => {
     const panel = document.createElement('div');
     panel.className = 'opponent-panel';
@@ -282,6 +336,7 @@ function startGame(mode, players) {
     const canvas = panel.querySelector('canvas');
     canvas.width = COLS * cellSize;
     canvas.height = ROWS * cellSize;
+    panel.addEventListener('click', () => selectTarget(opp.id));
     oppWrap.appendChild(panel);
     oppState[opp.id] = {
       name: opp.name,
@@ -293,6 +348,76 @@ function startGame(mode, players) {
     renderOpponent(opp.id);
   });
 
+  if (opponents.length) selectTarget(opponents[0].id);
+  updateTargetBanner();
+
+  // Inventario mágico
+  const inventory = [null, null, null];
+
+  function renderInventory() {
+    document.querySelectorAll('.item-slot').forEach((el, i) => {
+      const it = inventory[i];
+      el.classList.toggle('occupied', !!it);
+      el.classList.toggle('empty', !it);
+      el.querySelector('.slot-icon').textContent = it ? SPELLS[it].icon : '·';
+      let nameEl = el.querySelector('.slot-name');
+      if (!nameEl) {
+        nameEl = document.createElement('span');
+        nameEl.className = 'slot-name';
+        el.appendChild(nameEl);
+      }
+      nameEl.textContent = it ? SPELLS[it].name : '';
+    });
+  }
+
+  function giveRandomSpell() {
+    if (!itemsEnabled) return;
+    const freeIdx = inventory.indexOf(null);
+    if (freeIdx === -1) return;
+    const key = SPELL_KEYS[Math.floor(Math.random() * SPELL_KEYS.length)];
+    inventory[freeIdx] = key;
+    renderInventory();
+    toast(`✨ ¡Has obtenido ${SPELLS[key].icon} ${SPELLS[key].name}!`, 'success');
+  }
+
+  function useSpell(slotIdx) {
+    if (!itemsEnabled || !running) return;
+    const it = inventory[slotIdx];
+    if (!it) return;
+    const spell = SPELLS[it];
+
+    if (it === 'escudo') {
+      inventory[slotIdx] = null;
+      renderInventory();
+      shieldCharges++;
+      pendingGarbage = 0;
+      pendingGarbageTimer = 0;
+      $('incoming-garbage').classList.add('hidden');
+      toast(`🛡️ Escudo activado (bloqueará la próxima basura)`, 'success');
+      return;
+    }
+
+    // Ofensivo: necesita objetivo vivo
+    let target = selectedTargetId && oppState[selectedTargetId];
+    if (!target || target.dead) {
+      const aliveOpp = Object.keys(oppState).find(id => !oppState[id].dead);
+      if (!aliveOpp) return;
+      target = oppState[aliveOpp];
+      selectedTargetId = aliveOpp;
+    }
+
+    inventory[slotIdx] = null;
+    renderInventory();
+    socket.emit('game:item-use', { item: it, targetId: selectedTargetId });
+  }
+
+  // Click en slots de magia
+  document.querySelectorAll('.item-slot').forEach(el => {
+    el.onclick = () => useSpell(parseInt(el.dataset.slot, 10));
+  });
+
+  renderInventory();
+
   const canvas = $('my-board-canvas');
   canvas.width = COLS * CELL;
   canvas.height = ROWS * CELL;
@@ -302,12 +427,24 @@ function startGame(mode, players) {
   let current = null, next = null, hold = null, canHold = true;
   let score = 0, lines = 0, level = 1;
   let dropTimer = 0, dropDelay = 800, lockTimer = 0;
-  let running = true, dead = false;
+  let running = true, dead = false, eliminated = false;
   let lastTime = performance.now();
   let lastStateSent = 0;
   let keys = {};
+  let combo = 0;
+
+  // Estados de efectos
+  let invertedTimer = 0;   // controles invertidos
+  let slowTimer = 0;       // ralentizado
+  let shieldCharges = 0;   // escudos activos
+  let pendingGarbage = 0;  // basura entrante acumulada
+  let pendingGarbageTimer = 0;
+  let pendingHoles = 1;
 
   function randPiece() {
+    if (itemsEnabled && Math.random() < 0.12) {
+      return { type: 'M', shape: [[1]], x: 4, y: 0 };
+    }
     const k = Object.keys(SHAPES)[Math.floor(Math.random() * 7)];
     return { type: k, shape: SHAPES[k].map(r => r.slice()), x: 3, y: k === 'I' ? -1 : 0 };
   }
@@ -372,22 +509,58 @@ function startGame(mode, players) {
       }
     }
     if (cleared) {
+      combo++;
       score += [0, 100, 300, 500, 800][cleared] * level;
       lines += cleared;
       level = Math.floor(lines / 10) + 1;
       dropDelay = Math.max(80, 800 - (level - 1) * 70);
-      if (mode === 'duel' && cleared >= 2) {
-        const garbage = cleared === 2 ? 1 : cleared === 3 ? 2 : 4;
-        socket.emit('game:garbage', garbage);
+
+      if (itemsEnabled) {
+        // Cada 3 líneas acumuladas (o cada clear si quieres más frecuencia) da hechizo
+        if (lines % 3 === 0 || cleared >= 3) giveRandomSpell();
+      }
+
+      if (mode !== 'coop') {
+        // 1 línea = 1 basura, 2 = 2, 3 = 3, 4 = 4 + bonus combo
+        const baseGarbage = cleared;
+        const comboBonus = Math.min(2, Math.max(0, combo - 1));
+        const garbage = Math.min(6, baseGarbage + comboBonus);
+        if (garbage > 0) {
+          socket.emit('game:garbage', { lines: garbage, holes: 1 });
+        }
       }
       sendState(true);
+    } else {
+      combo = 0;
     }
   }
 
-  function receiveGarbage(n) {
+  function receiveGarbage(n, holes = 1) {
+    if (shieldCharges > 0) {
+      shieldCharges--;
+      toast('🛡️ ¡Escudo ha bloqueado la basura!', 'success');
+      return;
+    }
+    pendingGarbage += n;
+    pendingHoles = Math.max(pendingHoles, holes);
+    pendingGarbageTimer = 0.8;
+    const el = $('incoming-garbage');
+    el.textContent = `⚠️ +${pendingGarbage} basura entrante`;
+    el.classList.remove('hidden');
+  }
+
+  function applyPendingGarbage(n, holes = 1) {
     for (let i = 0; i < n; i++) {
+      let gap2 = -1;
+      if (holes >= 2) {
+        gap2 = Math.floor(Math.random() * COLS);
+      }
       const gap = Math.floor(Math.random() * COLS);
-      const row = Array.from({length: COLS}, (_, x) => x === gap ? null : 'G');
+      const row = Array.from({length: COLS}, (_, x) => {
+        if (x === gap) return null;
+        if (holes >= 2 && x === gap2) return null;
+        return 'G';
+      });
       board.shift();
       board.push(row);
     }
@@ -395,15 +568,45 @@ function startGame(mode, players) {
     sendState(true);
   }
 
+  function receiveItemEffect(type, fromName) {
+    if (!running) return;
+    if (type === 'rayo') {
+      toast(`⚡ ¡${fromName} te lanza un Rayo! (+3 basura)`, 'error');
+      receiveGarbage(3, 1);
+    } else if (type === 'terremoto') {
+      toast(`🧱 ¡${fromName} lanza Terremoto! (+2 basura doble)`, 'error');
+      receiveGarbage(2, 2);
+    } else if (type === 'congelar') {
+      slowTimer = 6;
+      toast(`❄️ ¡${fromName} te ha congelado! Caída ralentizada 6s`, 'error');
+    } else if (type === 'invertir') {
+      invertedTimer = 5;
+      toast(`🔄 ¡${fromName} te ha invertido los controles 5s!`, 'error');
+    }
+  }
+
   function spawn() {
     current = next || randPiece();
     next = randPiece();
     canHold = true; lockTimer = 0;
+    if (current.type === 'M') {
+      // La caja mágica se coloca en el centro
+      current.x = Math.floor((COLS - 1) / 2);
+      current.y = 0;
+    }
     if (collides(current)) finish(false);
   }
 
   function lock() {
+    const wasMagic = current.type === 'M';
     merge(current);
+    if (wasMagic && itemsEnabled) {
+      giveRandomSpell();
+      // Desaparece la caja mágica del tablero para no obstruir
+      for (let y = 0; y < ROWS; y++)
+        for (let x = 0; x < COLS; x++)
+          if (board[y][x] === 'M') board[y][x] = null;
+    }
     clearLines();
     spawn();
     sendState(true);
@@ -414,7 +617,7 @@ function startGame(mode, players) {
     current.x += dx;
   }
   function tryRotate() {
-    if (!current) return;
+    if (!current || current.type === 'M' || current.type === 'O') return;
     const r = rotateCW(current.shape);
     for (const k of [0, -1, 1, -2, 2]) {
       if (!collides(current, k, 0, r)) { current.shape = r; current.x += k; return; }
@@ -428,21 +631,46 @@ function startGame(mode, players) {
   }
   function holdPiece() {
     if (!canHold || !current) return;
+    if (current.type === 'M') return;
     const t = current.type;
-    if (hold) { const h = hold; hold = t; current = { type: h, shape: SHAPES[h].map(r => r.slice()), x: 3, y: h === 'I' ? -1 : 0 }; }
-    else { hold = t; current = next; next = randPiece(); }
+    if (hold) {
+      const h = hold;
+      hold = t;
+      current = { type: h, shape: SHAPES[h].map(r => r.slice()), x: 3, y: h === 'I' ? -1 : 0 };
+    } else {
+      hold = t;
+      current = next;
+      next = randPiece();
+    }
     canHold = false;
     if (collides(current)) finish(false);
   }
 
   function update(dt) {
-    if (!current) return;
+    if (!current || !running) return;
+
+    if (invertedTimer > 0) invertedTimer = Math.max(0, invertedTimer - dt);
+    if (slowTimer > 0) slowTimer = Math.max(0, slowTimer - dt);
+
+    if (pendingGarbageTimer > 0) {
+      pendingGarbageTimer -= dt;
+      if (pendingGarbageTimer <= 0 && pendingGarbage > 0) {
+        const n = pendingGarbage;
+        const h = pendingHoles;
+        pendingGarbage = 0;
+        pendingHoles = 1;
+        $('incoming-garbage').classList.add('hidden');
+        applyPendingGarbage(n, h);
+      }
+    }
+
     dropTimer += dt * 1000;
-    if (dropTimer >= dropDelay) {
+    const effectiveDelay = dropDelay * (slowTimer > 0 ? 2 : 1);
+    if (dropTimer >= effectiveDelay) {
       dropTimer = 0;
       if (!collides(current, 0, 1)) current.y++;
       else {
-        lockTimer += dropDelay;
+        lockTimer += effectiveDelay;
         if (lockTimer >= 500) lock();
       }
     }
@@ -472,10 +700,11 @@ function startGame(mode, players) {
     for (let y = 0; y < ROWS; y++)
       for (let x = 0; x < COLS; x++)
         if (board[y][x]) drawBlock(x, y, pal.colors[board[y][x]] || '#999');
+
     if (current) {
       let gy = 0;
       while (!collides(current, 0, gy + 1)) gy++;
-      ctx.strokeStyle = pal.colors[current.type];
+      ctx.strokeStyle = pal.colors[current.type] || '#ffdd57';
       ctx.globalAlpha = pal.ghostAlpha;
       ctx.lineWidth = 2;
       for (let y = 0; y < current.shape.length; y++)
@@ -486,7 +715,7 @@ function startGame(mode, players) {
       for (let y = 0; y < current.shape.length; y++)
         for (let x = 0; x < current.shape[y].length; x++)
           if (current.shape[y][x] && current.y + y >= 0)
-            drawBlock(current.x + x, current.y + y, pal.colors[current.type]);
+            drawBlock(current.x + x, current.y + y, pal.colors[current.type] || '#ffdd57');
     }
   }
 
@@ -506,28 +735,64 @@ function startGame(mode, players) {
   function finish(won) {
     if (!running) return;
     running = false;
-    if (!won) dead = true;
+    if (!won) {
+      dead = true;
+      $('eliminated-overlay').classList.remove('hidden');
+    }
     sendState(true);
-    if (mode === 'duel' && !won) socket.emit('game:over');
-    toast(won ? '¡Victoria!' : 'Top out. Pulsa "Salir" para volver al lobby', won ? 'success' : 'error');
-    setTimeout(() => {
-      if (confirm('¿Volver al lobby?')) {
-        socket.emit('room:leave');
-        show('lobby-screen');
-      }
-    }, 800);
+    if (mode !== 'coop' && !won) socket.emit('game:over');
+
+    if (mode === 'duel' || mode === 'coop') {
+      toast(won ? '¡Victoria!' : 'Top out. Pulsa "Salir" para volver al lobby', won ? 'success' : 'error');
+      setTimeout(() => {
+        if (confirm('¿Volver al lobby?')) {
+          socket.emit('room:leave');
+          show('lobby-screen');
+        }
+      }, 800);
+    } else {
+      // Battle Royale
+      if (!won) toast('💀 Has sido eliminado. Esperando a que acabe la partida...', 'error');
+    }
   }
 
   window.addEventListener('keydown', e => {
     keys[e.key] = true;
     if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+
+    if (itemsEnabled) {
+      if (e.key === '1') { useSpell(0); return; }
+      if (e.key === '2') { useSpell(1); return; }
+      if (e.key === '3') { useSpell(2); return; }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const aliveIds = Object.keys(oppState).filter(id => !oppState[id].dead);
+        if (aliveIds.length > 1) {
+          const idx = aliveIds.indexOf(selectedTargetId);
+          selectTarget(aliveIds[(idx + 1) % aliveIds.length]);
+        }
+        return;
+      }
+    }
+
     if (!running) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a') tryMove(-1);
-    else if (e.key === 'ArrowRight' || e.key === 'd') tryMove(1);
-    else if (e.key === 'ArrowUp' || e.key === 'w') tryRotate();
-    else if (e.key === 'ArrowDown' || e.key === 's') { if (!collides(current, 0, 1)) { current.y++; score += 1; } }
-    else if (e.key === ' ') hardDrop();
-    else if (e.key === 'c' || e.key === 'C') holdPiece();
+
+    let key = e.key;
+    if (invertedTimer > 0) {
+      if (key === 'ArrowLeft') key = 'ArrowRight';
+      else if (key === 'ArrowRight') key = 'ArrowLeft';
+      else if (key === 'a') key = 'd';
+      else if (key === 'd') key = 'a';
+    }
+
+    if (key === 'ArrowLeft' || key === 'a') tryMove(-1);
+    else if (key === 'ArrowRight' || key === 'd') tryMove(1);
+    else if (key === 'ArrowUp' || key === 'w') tryRotate();
+    else if (key === 'ArrowDown' || key === 's') {
+      if (!collides(current, 0, 1)) { current.y++; score += 1; }
+    }
+    else if (key === ' ') hardDrop();
+    else if (key === 'c' || key === 'C') holdPiece();
   });
   window.addEventListener('keyup', e => { keys[e.key] = false; });
 
@@ -537,11 +802,38 @@ function startGame(mode, players) {
 
   game = {
     receiveGarbage,
+    receiveItemEffect,
     finish(won) { finish(won); },
     stop() { running = false; },
     rerender() { render(); },
+    onOpponentUpdate(playerId, isDead) {
+      if (selectedTargetId === playerId && isDead) {
+        const nextAlive = Object.keys(oppState).find(id => !oppState[id].dead);
+        if (nextAlive) selectTarget(nextAlive);
+      }
+      if (mode === 'duel' && isDead && running) {
+        toast('¡Tu rival ha hecho top out! Ganas', 'success');
+        finish(true);
+      } else if (mode === 'royale' && isDead) {
+        toast(`💀 ${oppState[playerId].name} ha sido eliminado`, 'info');
+      }
+    },
+    onWinner(playerId, name) {
+      if (!running) return;
+      if (playerId === socket.id) {
+        finish(true);
+      } else {
+        running = false;
+        toast(`👑 Ganador: ${name}`, 'info');
+        setTimeout(() => {
+          if (confirm(`👑 Ganador: ${name}. ¿Volver al lobby?`)) {
+            socket.emit('room:leave');
+            show('lobby-screen');
+          }
+        }, 800);
+      }
+    },
   };
 }
 
-// ═══ Cargar preferencia al iniciar ═══
 applyIncognito(localStorage.getItem('incognito') === '1');
