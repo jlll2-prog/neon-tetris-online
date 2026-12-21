@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 let currentRoom = null;
 let isReady = false;
 let game = null;
+let oppState = {};
 
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', s.id !== id));
@@ -100,21 +101,7 @@ $('leave-btn').onclick = () => {
   show('lobby-screen');
 };
 
-socket.on('game:start', ({ mode, players }) => {
-  show('game-screen');
-  startGame(mode, players);
-});
-
-socket.on('game:garbage', ({ lines }) => { if (game) game.receiveGarbage(lines); });
-
-socket.on('game:opponent-over', () => {
-  if (game) { toast('¡Tu rival ha hecho top out! Ganas', 'success'); game.finish(true); }
-});
-
-socket.on('game:player-left', () => {
-  if (game) { toast('Tu rival ha abandonado. Ganas', 'success'); game.finish(true); }
-});
-
+// ═══ Constantes del juego ═══
 const COLS = 10, ROWS = 20, CELL = 28;
 const SHAPES = {
   I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
@@ -132,15 +119,135 @@ function rotateCW(m) {
   return m.map((row, y) => row.map((_, x) => m[N - 1 - x][y]));
 }
 
+function decodeBoard(str) {
+  const b = [];
+  let i = 0;
+  for (let y = 0; y < ROWS; y++) {
+    const row = [];
+    for (let x = 0; x < COLS; x++) {
+      const c = str[i++] || '.';
+      row.push(c === '.' ? null : c);
+    }
+    b.push(row);
+  }
+  return b;
+}
+
+function renderOpponent(playerId) {
+  const opp = oppState[playerId];
+  if (!opp) return;
+  const { ctx, canvas, board, cellSize } = opp;
+  const W = canvas.width, H = canvas.height;
+
+  ctx.fillStyle = '#0a0e1a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(59,130,246,0.06)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= COLS; i++) {
+    ctx.beginPath(); ctx.moveTo(i * cellSize, 0); ctx.lineTo(i * cellSize, H); ctx.stroke();
+  }
+  for (let i = 0; i <= ROWS; i++) {
+    ctx.beginPath(); ctx.moveTo(0, i * cellSize); ctx.lineTo(W, i * cellSize); ctx.stroke();
+  }
+
+  // Blocks
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const t = board[y][x];
+      if (!t) continue;
+      const color = t === 'G' ? '#64748b' : (COLORS[t] || '#fff');
+      ctx.fillStyle = color;
+      ctx.fillRect(x * cellSize + 1, y * cellSize + 1, cellSize - 2, cellSize - 2);
+    }
+  }
+
+  // Overlay si está muerto / desconectado
+  if (opp.dead) {
+    ctx.fillStyle = 'rgba(10,14,26,0.75)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#f43f5e';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('💀', W/2, H/2 - 14);
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(opp.disconnected ? 'DESCONECTADO' : 'TOP OUT', W/2, H/2 + 14);
+  }
+}
+
+// ═══ Socket handlers de partida ═══
+socket.on('game:start', ({ mode, players }) => {
+  show('game-screen');
+  startGame(mode, players);
+});
+
+socket.on('game:garbage', ({ lines }) => { if (game) game.receiveGarbage(lines); });
+
+socket.on('game:state', ({ playerId, board, score, lines, dead }) => {
+  const opp = oppState[playerId];
+  if (!opp) return;
+  opp.board = decodeBoard(board);
+  opp.score = score;
+  opp.lines = lines;
+  opp.dead = dead;
+  const panel = document.querySelector(`.opponent-panel[data-id="${playerId}"]`);
+  if (panel) {
+    panel.querySelector('.opp-stats-mini').textContent = `${score} · ${lines}L`;
+  }
+  renderOpponent(playerId);
+});
+
+socket.on('game:opponent-over', ({ playerId }) => {
+  const opp = oppState[playerId];
+  if (opp) { opp.dead = true; renderOpponent(playerId); }
+  if (game) { toast('¡Tu rival ha hecho top out! Ganas', 'success'); game.finish(true); }
+});
+
+socket.on('game:player-left', ({ playerId }) => {
+  const opp = oppState[playerId];
+  if (opp) { opp.dead = true; opp.disconnected = true; renderOpponent(playerId); }
+  if (game) { toast('Tu rival ha abandonado. Ganas', 'success'); game.finish(true); }
+});
+
+// ═══ Motor del juego ═══
 function startGame(mode, players) {
   const me = players.find(p => p.id === socket.id);
-  const opp = players.find(p => p.id !== socket.id);
+  const opponents = players.filter(p => p.id !== socket.id);
   $('my-name').textContent = me ? me.name : 'Tú';
-  $('opp-name').textContent = opp ? opp.name : '—';
-  $('opp-score').textContent = '0';
-  $('opp-lines').textContent = '0';
-  $('game-status').textContent = mode === 'duel' ? '⚔️ ¡DUELO!' : '🤝 COOPERATIVO';
 
+  // Crear paneles de oponentes
+  oppState = {};
+  const oppWrap = $('opponents-wrap');
+  oppWrap.innerHTML = '';
+  const cellSize = opponents.length === 1 ? 16 : opponents.length === 2 ? 12 : 9;
+  opponents.forEach(opp => {
+    const panel = document.createElement('div');
+    panel.className = 'opponent-panel';
+    panel.dataset.id = opp.id;
+    panel.innerHTML = `
+      <div class="opp-header">
+        <span class="opp-name">${escapeHtml(opp.name)}</span>
+        <span class="opp-stats-mini">0 · 0L</span>
+      </div>
+      <canvas class="opp-canvas"></canvas>
+    `;
+    const canvas = panel.querySelector('canvas');
+    canvas.width = COLS * cellSize;
+    canvas.height = ROWS * cellSize;
+    oppWrap.appendChild(panel);
+    oppState[opp.id] = {
+      name: opp.name,
+      board: Array.from({length: ROWS}, () => Array(COLS).fill(null)),
+      score: 0, lines: 0,
+      dead: false, disconnected: false,
+      cellSize, canvas, ctx: canvas.getContext('2d'),
+    };
+    renderOpponent(opp.id);
+  });
+
+  // Tablero principal
   const canvas = $('my-board-canvas');
   canvas.width = COLS * CELL;
   canvas.height = ROWS * CELL;
@@ -150,7 +257,9 @@ function startGame(mode, players) {
   let current = null, next = null, hold = null, canHold = true;
   let score = 0, lines = 0, level = 1;
   let dropTimer = 0, dropDelay = 800, lockTimer = 0;
-  let running = true, lastTime = performance.now();
+  let running = true, dead = false;
+  let lastTime = performance.now();
+  let lastStateSent = 0;
   let keys = {};
 
   function randPiece() {
@@ -176,6 +285,38 @@ function startGame(mode, players) {
         if (piece.shape[y][x] && piece.y + y >= 0) board[piece.y + y][piece.x + x] = piece.type;
   }
 
+  function encodeBoard() {
+    const temp = board.map(row => row.slice());
+    if (current) {
+      for (let y = 0; y < current.shape.length; y++) {
+        for (let x = 0; x < current.shape[y].length; x++) {
+          if (current.shape[y][x]) {
+            const ny = current.y + y, nx = current.x + x;
+            if (ny >= 0 && ny < ROWS && nx >= 0 && nx < COLS) temp[ny][nx] = current.type;
+          }
+        }
+      }
+    }
+    let out = '';
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++)
+        out += temp[y][x] || '.';
+    return out;
+  }
+
+  function sendState(force = false) {
+    if (!force && !running) return;
+    const now = performance.now();
+    if (!force && now - lastStateSent < 150) return;
+    lastStateSent = now;
+    $('my-score').textContent = score;
+    $('my-lines').textContent = lines;
+    socket.emit('game:state', {
+      board: encodeBoard(),
+      score, lines, dead,
+    });
+  }
+
   function clearLines() {
     let cleared = 0;
     for (let y = ROWS - 1; y >= 0; y--) {
@@ -194,6 +335,7 @@ function startGame(mode, players) {
         const garbage = cleared === 2 ? 1 : cleared === 3 ? 2 : 4;
         socket.emit('game:garbage', garbage);
       }
+      sendState(true);
     }
   }
 
@@ -205,6 +347,7 @@ function startGame(mode, players) {
       board.push(row);
     }
     if (board[0].some(c => c)) finish(false);
+    sendState(true);
   }
 
   function spawn() {
@@ -214,7 +357,12 @@ function startGame(mode, players) {
     if (collides(current)) finish(false);
   }
 
-  function lock() { merge(current); clearLines(); spawn(); }
+  function lock() {
+    merge(current);
+    clearLines();
+    spawn();
+    sendState(true);
+  }
 
   function tryMove(dx) {
     if (!current || collides(current, dx, 0)) return;
@@ -300,14 +448,19 @@ function startGame(mode, players) {
     lastTime = now;
     update(dt);
     render();
+    if (now - lastStateSent > 150) {
+      lastStateSent = now;
+      sendState(true);
+    }
     requestAnimationFrame(loop);
   }
 
   function finish(won) {
     if (!running) return;
     running = false;
+    if (!won) dead = true;
+    sendState(true);
     if (mode === 'duel' && !won) socket.emit('game:over');
-    $('game-status').textContent = won ? '🏆 ¡GANASTE!' : '💀 TOP OUT';
     toast(won ? '¡Victoria!' : 'Top out. Pulsa "Salir" para volver al lobby', won ? 'success' : 'error');
     setTimeout(() => {
       if (confirm('¿Volver al lobby?')) {
