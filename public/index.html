@@ -56,18 +56,14 @@
   <div class="screen hidden" id="game-screen">
     <div class="game-layout">
       <div class="board-wrap">
-        <div class="board-title"><span id="my-name">Tú</span></div>
-        <canvas id="my-board-canvas"></canvas>
-      </div>
-      <div class="opponent-panel">
-        <h3>Rival</h3>
-        <div class="opp-name" id="opp-name">—</div>
-        <div class="opp-stats">
-          <div>Puntos: <span id="opp-score">0</span></div>
-          <div>Líneas: <span id="opp-lines">0</span></div>
+        <div class="board-title">
+          <span id="my-name">Tú</span>
+          <span class="my-stats">· <span id="my-score">0</span> pts · <span id="my-lines">0</span> L</span>
         </div>
-        <div id="game-status" class="game-status"></div>
+        <canvas id="my-board-canvas"></canvas>
+        <div class="my-controls-hint">← → mover · ↑ girar · ↓ suave · Espacio caída · C hold</div>
       </div>
+      <div class="opponents-wrap" id="opponents-wrap"></div>
     </div>
   </div>
 
