@@ -6,9 +6,10 @@ html, body {
   overflow-x:hidden;
 }
 #app { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
-.screen { width:100%; max-width:1150px; animation:fade 0.3s ease; }
+.screen { width:100%; max-width:1150px; }
 .screen.hidden { display:none; }
 @keyframes fade { from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:none;} }
+.screen.animating { animation:fade 0.3s ease; }
 
 header { text-align:center; margin-bottom:24px; }
 header h1 {
@@ -24,10 +25,8 @@ header p { color:#94a3b8; margin-top:6px; font-size:14px; }
 @media (max-width:720px) { .lobby-grid { grid-template-columns:1fr; } }
 
 .panel {
-  background:rgba(30,41,59,0.6);
-  border:1px solid rgba(59,130,246,0.25);
-  border-radius:12px; padding:20px;
-  backdrop-filter:blur(8px);
+  background:rgba(30,41,59,0.6); border:1px solid rgba(59,130,246,0.25);
+  border-radius:12px; padding:20px; backdrop-filter:blur(8px);
 }
 .panel h2 { color:#67e8f9; font-size:15px; letter-spacing:1px; margin-bottom:12px; margin-top:16px; }
 .panel h2:first-child { margin-top:0; }
@@ -49,6 +48,14 @@ input:focus, select:focus { border-color:#3b82f6; }
   width:18px; height:18px; margin:0; accent-color:#a855f7; cursor:pointer;
 }
 
+.game-stats {
+  font-size:12px; color:#94a3b8;
+  padding:8px 12px; margin-bottom:10px;
+  background:rgba(10,14,26,0.5); border-radius:6px;
+  text-align:center; border:1px dashed rgba(59,130,246,0.2);
+}
+.game-stats strong { color:#ffdd57; }
+
 .btn {
   width:100%; padding:12px; border:none; border-radius:8px;
   font-size:14px; font-weight:700; letter-spacing:1px; cursor:pointer;
@@ -62,9 +69,9 @@ input:focus, select:focus { border-color:#3b82f6; }
 
 #room-list { display:flex; flex-direction:column; gap:10px; max-height:400px; overflow-y:auto; }
 .room-card {
-  display:flex; align-items:center; gap:12px;
-  padding:12px; background:rgba(10,14,26,0.6);
-  border:1px solid rgba(59,130,246,0.2); border-radius:8px;
+  display:flex; align-items:center; gap:12px; padding:12px;
+  background:rgba(10,14,26,0.6); border:1px solid rgba(59,130,246,0.2);
+  border-radius:8px;
 }
 .room-info { flex:1; }
 .room-game { font-weight:700; color:#ffdd57; font-size:13px; }
@@ -106,8 +113,7 @@ input:focus, select:focus { border-color:#3b82f6; }
 .room-chat-log, .game-chat-log {
   background:rgba(10,14,26,0.7); border:1px solid rgba(59,130,246,0.2);
   border-radius:8px; padding:8px 12px; font-size:12px;
-  max-height:120px; overflow-y:auto; margin-bottom:8px;
-  min-height:40px;
+  max-height:120px; overflow-y:auto; margin-bottom:8px; min-height:40px;
 }
 .room-chat-log:empty::before, .game-chat-log:empty::before {
   content:'Sin mensajes todavía'; color:#475569; font-style:italic;
@@ -115,33 +121,68 @@ input:focus, select:focus { border-color:#3b82f6; }
 .chat-line { margin-bottom:4px; }
 .chat-from { color:#67e8f9; font-weight:700; }
 .chat-msg { color:#e2e8f0; }
-.room-chat-input, .game-chat-input {
-  display:flex; gap:8px; margin-bottom:12px; align-items:center;
-}
+.room-chat-input, .game-chat-input { display:flex; gap:8px; margin-bottom:12px; align-items:center; }
 .room-chat-input input, .game-chat-input input {
   margin-bottom:0; flex:1; padding:8px 12px; font-size:13px;
 }
 
 .game-chat-log, .game-chat-input {
   position:fixed; bottom:8px; left:8px; z-index:50;
-  background:rgba(15,23,42,0.9);
-  border:1px solid rgba(59,130,246,0.3); border-radius:8px;
-  padding:8px; width:min(340px, 90vw);
+  background:rgba(15,23,42,0.9); border:1px solid rgba(59,130,246,0.3);
+  border-radius:8px; padding:8px; width:min(340px, 90vw);
   backdrop-filter:blur(6px);
 }
 .game-chat-log { bottom:56px; max-height:100px; }
 .game-chat-input { padding:6px; margin-bottom:0; }
 .game-chat-input input { padding:6px 10px; font-size:12px; }
+@media (max-width:600px) { .game-chat-log { bottom:120px; } }
 
-@media (max-width:600px) {
-  .game-chat-log { bottom:120px; }
+/* ═══ Top controls ═══ */
+.top-controls {
+  position:fixed; top:10px; right:10px; z-index:999;
+  display:flex; gap:6px;
 }
+.top-controls button {
+  background:rgba(30,41,59,0.8); border:1px solid rgba(59,130,246,0.3);
+  border-radius:6px; padding:6px 10px; font-size:14px; line-height:1;
+  cursor:pointer; color:#94a3b8; transition:all 0.2s;
+}
+.top-controls button:hover { border-color:#3b82f6; color:#e2e8f0; }
 
 .ping-floating {
-  position:fixed; top:10px; right:70px; z-index:999;
+  position:fixed; top:10px; left:10px; z-index:999;
   background:rgba(30,41,59,0.8); border:1px solid rgba(59,130,246,0.3);
   border-radius:6px; padding:6px 10px; font-size:12px;
   color:#67e8f9; font-weight:700; min-width:52px; text-align:center;
+}
+
+/* ═══ Modal (help) ═══ */
+.modal-overlay {
+  position:fixed; inset:0; z-index:2000;
+  background:rgba(10,14,26,0.85); backdrop-filter:blur(4px);
+  display:flex; align-items:center; justify-content:center; padding:20px;
+}
+.modal-overlay.hidden { display:none; }
+.modal-content {
+  background:rgba(30,41,59,0.95); border:1px solid rgba(59,130,246,0.4);
+  border-radius:16px; padding:24px 32px;
+  max-width:500px; width:100%; max-height:80vh; overflow-y:auto;
+  position:relative; box-shadow:0 0 60px rgba(59,130,246,0.4);
+}
+.modal-close {
+  position:absolute; top:8px; right:12px;
+  background:transparent; border:none;
+  color:#94a3b8; font-size:20px; cursor:pointer;
+}
+.modal-close:hover { color:#e2e8f0; }
+.modal-content h3 { color:#67e8f9; margin-bottom:16px; font-size:18px; letter-spacing:1px; }
+.modal-content ul { list-style:none; display:flex; flex-direction:column; gap:8px; }
+.modal-content li { color:#e2e8f0; font-size:14px; }
+.modal-content kbd {
+  display:inline-block; background:rgba(10,14,26,0.8);
+  border:1px solid rgba(59,130,246,0.4); border-radius:4px;
+  padding:2px 8px; font-family:'Courier New', monospace;
+  font-size:12px; color:#ffdd57; margin-right:8px;
 }
 
 /* ═══ Game over overlay ═══ */
@@ -171,16 +212,7 @@ input:focus, select:focus { border-color:#3b82f6; }
 .toast.success { border-color:#22c55e; color:#22c55e; }
 .toast.error { border-color:#f43f5e; color:#f43f5e; }
 
-/* ═══ Incognito toggle ═══ */
-.incognito-toggle {
-  position:fixed; top:10px; right:10px; z-index:999;
-  background:rgba(30,41,59,0.8); border:1px solid rgba(59,130,246,0.3);
-  border-radius:6px; padding:6px 10px; font-size:14px; line-height:1;
-  cursor:pointer; color:#94a3b8; transition:all 0.2s;
-}
-.incognito-toggle:hover { border-color:#3b82f6; color:#e2e8f0; }
-
-/* ═══ Shared game styles ═══ */
+/* ═══ Shared game layout ═══ */
 .game-layout { display:flex; gap:16px; justify-content:center; align-items:flex-start; flex-wrap:wrap; }
 .side-panel { display:flex; flex-direction:column; gap:8px; width:140px; flex-shrink:0; }
 .side-block {
@@ -199,8 +231,7 @@ input:focus, select:focus { border-color:#3b82f6; }
 .board-canvas-wrap { position:relative; display:inline-block; }
 .board-canvas-wrap canvas {
   background:#0a0e1a; border-radius:8px;
-  box-shadow:0 0 40px rgba(59,130,246,0.35);
-  max-height:68vh; display:block;
+  box-shadow:0 0 40px rgba(59,130,246,0.35); max-height:68vh; display:block;
 }
 .board-canvas-wrap.danger::after {
   content:''; position:absolute; inset:-4px; border-radius:12px;
@@ -358,8 +389,7 @@ body.mobile-device .desktop-hint { display:none; }
   box-shadow:0 0 40px rgba(168,85,247,0.35);
   max-height:72vh; display:block;
 }
-.pb-colors-hint { display:flex; gap:6px; margin-top:6px; justify-content:center; }
-.pb-color-chip { width:16px; height:16px; border-radius:50%; }
+.pb-wrap .mobile-controls { grid-template-columns:repeat(4, 1fr); max-width:400px; }
 
 /* ═══ Incognito ═══ */
 body.incognito { background:#ffffff !important; color:#333333 !important; }
@@ -373,6 +403,8 @@ body.incognito .panel { background:#ffffff !important; border-color:#dddddd !imp
 body.incognito .panel h2 { color:#555 !important; font-size:13px !important; letter-spacing:0 !important; font-weight:600 !important; }
 body.incognito input, body.incognito select { background:#ffffff !important; border-color:#cccccc !important; color:#333 !important; }
 body.incognito .checkbox-row, body.incognito .field-label { color:#333 !important; }
+body.incognito .game-stats { background:#f5f5f5 !important; border-color:#dddddd !important; color:#666 !important; }
+body.incognito .game-stats strong { color:#333 !important; }
 body.incognito .btn { border-radius:4px !important; letter-spacing:0 !important; }
 body.incognito .btn-primary { background:#f0f0f0 !important; color:#333 !important; border:1px solid #cccccc !important; box-shadow:none !important; }
 body.incognito .btn-primary:hover { background:#e8e8e8 !important; transform:none !important; }
@@ -395,6 +427,16 @@ body.incognito .room-chat-log, body.incognito .game-chat-log, body.incognito .ga
 }
 body.incognito .chat-from { color:#555 !important; }
 body.incognito .chat-msg { color:#333 !important; }
+body.incognito .top-controls button { background:#fff !important; border-color:#ccc !important; color:#888 !important; opacity:0.4; }
+body.incognito .top-controls button:hover { opacity:1; color:#333 !important; }
+body.incognito .ping-floating { background:#fff !important; border-color:#ccc !important; color:#666 !important; }
+body.incognito .modal-overlay { background:rgba(255,255,255,0.9) !important; }
+body.incognito .modal-content { background:#ffffff !important; border-color:#cccccc !important; box-shadow:none !important; }
+body.incognito .modal-content h3 { color:#333 !important; }
+body.incognito .modal-content li { color:#555 !important; }
+body.incognito .modal-content kbd { background:#f5f5f5 !important; border-color:#cccccc !important; color:#333 !important; }
+body.incognito .modal-close { color:#666 !important; }
+
 body.incognito .board-title { color:#333 !important; }
 body.incognito .board-canvas-wrap canvas { background:#ffffff !important; box-shadow:none !important; border:1px solid #dddddd !important; }
 body.incognito .pb-canvas-wrap canvas { background:#ffffff !important; box-shadow:none !important; border:1px solid #dddddd !important; }
@@ -430,6 +472,4 @@ body.incognito .game-over-overlay { background:rgba(255,255,255,0.9) !important;
 body.incognito .game-over-box { background:#fff !important; border-color:#ccc !important; box-shadow:none !important; }
 body.incognito .game-over-box h2, body.incognito .game-over-box strong { color:#333 !important; }
 body.incognito .game-over-box p { color:#666 !important; }
-body.incognito .ping-floating { background:#fff !important; border-color:#ccc !important; color:#666 !important; }
-body.incognito .incognito-toggle { background:#fff !important; border-color:#ccc !important; color:#888 !important; opacity:0.4 !important; }
 body.incognito .board-canvas-wrap.danger::after { border-color:rgba(0,0,0,0.4) !important; box-shadow:none !important; }
