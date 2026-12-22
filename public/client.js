@@ -174,11 +174,12 @@ function refreshModeAndOptions() {
   const gameId = $('game-select').value;
   const game = window.GameModules[gameId];
   if (!game) return;
+
   const modeSel = $('mode-select');
   modeSel.innerHTML = game.modes.map(m =>
     `<option value="${m.id}">${m.name}</option>`
   ).join('');
-  modeSel.onchange = refreshMaxPlayers;
+  modeSel.onchange = () => refreshMaxPlayers();
 
   $('options-area').innerHTML = (game.options || []).map(o => {
     if (o.type === 'select') {
@@ -201,14 +202,19 @@ function refreshMaxPlayers() {
   const gameId = $('game-select').value;
   const game = window.GameModules[gameId];
   if (!game) return;
-  const mode = game.modes.find(m => m.id === $('mode-select').value);
+
+  const modeId = $('mode-select').value;
+  const mode = game.modes.find(m => m.id === modeId);
   if (!mode) return;
+
   const maxSel = $('max-select');
   const options = [];
   for (let n = mode.minPlayers; n <= mode.maxPlayers; n++) {
     options.push(`<option value="${n}">${n} jugadores</option>`);
   }
   maxSel.innerHTML = options.join('');
+
+  // En Battle Royale por defecto 4, pero podrás elegir 2, 3 o 4
   maxSel.value = String(mode.maxPlayers);
 }
 
