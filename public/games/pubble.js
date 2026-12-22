@@ -1150,12 +1150,15 @@ window.GameModules.pubble = {
         } else if (ev === 'player-rejoined') {
           const opp = oppState[payload.playerId];
           if (opp) callbacks.toast(`✅ ${opp.name} volvió`, 'success');
-        } else if (ev === 'winner') {
-          if (!running) return;
-          if (payload.playerId === myId) finish(true);
-          else {
+               } else if (ev === 'winner') {
+          const won = payload.playerId === myId;
+          if (won) {
+            if (running) finish(true);
+            else callbacks.onGameOver(true, score);
+          } else {
+            const wasRunning = running;
             running = false; phase = 'finished';
-            callbacks.toast(`👑 Ganador: ${payload.name}`, 'info');
+            if (wasRunning) callbacks.toast(`👑 Ganador: ${payload.name}`, 'info');
             callbacks.onGameOver(false, score);
           }
         }
