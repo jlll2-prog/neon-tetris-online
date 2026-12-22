@@ -288,11 +288,11 @@ window.GameModules.pubble = {
       socket.emit('game:item-use', { item: it, targetId: selectedTargetId });
     }
 
-    function initBoard() {
-      const initialRows = 5;
+     function initBoard() {
+      const initialRows = 4;
       for (let r = 0; r < initialRows; r++) {
         for (let c = 0; c < colsInRow(r); c++) {
-          if (Math.random() < 0.85) grid[r][c] = randColor();
+          if (Math.random() < 0.80) grid[r][c] = randColor();
         }
       }
     }
@@ -470,14 +470,17 @@ window.GameModules.pubble = {
           0.07
         );
 
-        if (mode !== 'coop') {
-          let garbage = 0;
-          if (total >= 8) garbage = 3;
-          else if (total >= 5) garbage = 2;
-          else if (total >= 3) garbage = 1;
-          if (garbage > 0) {
-            if (total >= 6) giveRandomSpell();
-            const payload = { lines: garbage * 2, holes: 1 };
+              if (mode !== 'coop') {
+          // Solo pops medianos/grandes mandan basura:
+          //   <6 burbujas  → nada (pop pequeño = solo limpiar)
+          //   6-9 burbujas → 2 filas (1 par)
+          //   10+ burbujas → 4 filas (2 pares) — tope máximo
+          let garbageRows = 0;
+          if (total >= 10) garbageRows = 4;
+          else if (total >= 6) garbageRows = 2;
+          if (garbageRows > 0) {
+            giveRandomSpell();
+            const payload = { lines: garbageRows, holes: 1 };
             if (selectedTargetId && oppState[selectedTargetId] && !oppState[selectedTargetId].dead) {
               payload.targetId = selectedTargetId;
             }
