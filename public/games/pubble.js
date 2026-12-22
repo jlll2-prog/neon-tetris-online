@@ -966,8 +966,9 @@ window.GameModules.pubble = {
       sendState(true);
       if (mode !== 'coop' && !won) socket.emit('game:over');
       $('pb-countdown').classList.add('hidden');
-      if (mode === 'duel') callbacks.onGameOver(won, score);
+           if (mode === 'duel') callbacks.onGameOver(won, score);
       else if (!won) callbacks.toast('💀 Eliminado. Esperando...', 'error');
+      else callbacks.onGameOver(true, score);
     }
 
     function togglePause() {
