@@ -399,8 +399,15 @@ window.GameModules.tetris = {
       shake(0.12, 5);
       return true;
     }
-    function finishClear() {
-      for (const y of clearingRows) { board.splice(y, 1); board.unshift(Array(COLS).fill(null)); }
+        function finishClear() {
+      const rowsToRemove = new Set(clearingRows);
+      const newBoard = [];
+      for (let y = 0; y < ROWS; y++) {
+        if (!rowsToRemove.has(y)) newBoard.push(board[y]);
+      }
+      while (newBoard.length < ROWS) newBoard.unshift(Array(COLS).fill(null));
+      board = newBoard;
+
       const cleared = clearingRows.length;
       combo++;
       const gained = [0, 100, 300, 500, 800][cleared] * level;
@@ -411,10 +418,8 @@ window.GameModules.tetris = {
       floatingTexts.push({ x: (COLS * CELL) / 2, y: avgY * CELL + CELL / 2, text: `+${gained}`, colorType: 'O', life: 0.9, maxLife: 0.9, vy: -45 });
       if (combo > 1) floatingTexts.push({ x: (COLS * CELL) / 2, y: avgY * CELL - 12, text: `COMBO x${combo}`, colorType: 'Z', life: 1.0, maxLife: 1.0, vy: -35 });
       if (itemsEnabled && (lines % 3 === 0 || cleared >= 3)) giveRandomSpell();
-           if (mode !== 'coop') {
-        // Tabla estándar: single=0, doble=1, triple=2, tetris=4
+      if (mode !== 'coop') {
         const baseGarbage = [0, 0, 1, 2, 4][cleared] || 0;
-        // Combo: x2=+1, x3=+1, x4+=+2 (capped)
         let comboBonus = 0;
         if (combo >= 2) comboBonus = 1;
         if (combo >= 4) comboBonus = 2;
