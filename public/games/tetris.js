@@ -738,10 +738,13 @@ window.GameModules.tetris = {
       if (mode !== 'coop' && !won) socket.emit('game:over');
       $('tt-countdown').classList.add('hidden');
       updateDangerState();
-      if (mode === 'duel' || mode === 'coop') {
+            if (mode === 'duel' || mode === 'coop') {
         callbacks.onGameOver(won, score);
       } else if (!won) {
         callbacks.toast('💀 Eliminado. Esperando...', 'error');
+      } else {
+        // Battle Royale y has ganado
+        callbacks.onGameOver(true, score);
       }
     }
     function togglePause() {
@@ -904,12 +907,15 @@ window.GameModules.tetris = {
         } else if (ev === 'player-rejoined') {
           const opp = oppState[payload.playerId];
           if (opp) callbacks.toast(`✅ ${opp.name} volvió`, 'success');
-        } else if (ev === 'winner') {
-          if (!running) return;
-          if (payload.playerId === myId) finish(true);
-          else {
+               } else if (ev === 'winner') {
+          const won = payload.playerId === myId;
+          if (won) {
+            if (running) finish(true);
+            else callbacks.onGameOver(true, score);
+          } else {
+            const wasRunning = running;
             running = false; phase = 'finished';
-            callbacks.toast(`👑 Ganador: ${payload.name}`, 'info');
+            if (wasRunning) callbacks.toast(`👑 Ganador: ${payload.name}`, 'info');
             callbacks.onGameOver(false, score);
           }
         }
