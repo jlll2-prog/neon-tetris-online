@@ -137,6 +137,13 @@ setInterval(() => {
   });
 }, 2000);
 
+// Heartbeat para mantener viva la conexión WebSocket (evita cortes de Fly Proxy)
+setInterval(() => {
+  if (socket.connected) {
+    socket.emit('ping-check', () => {});
+  }
+}, 30000);
+
 // Reconnection
 socket.on('disconnect', () => {
   disconnected = true;
@@ -152,8 +159,11 @@ socket.on('connect', () => {
         if (currentGameModule && currentGameModule.onReconnect) currentGameModule.onReconnect();
         toast('Reconectado', 'success');
       } else {
-        toast('No se pudo reconectar', 'error');
-        currentRoom = null; show('lobby-screen');
+        toast('No se pudo reconectar. Volviendo al lobby...', 'error');
+        currentRoom = null;
+        isReady = false;
+        destroyGameModule();
+        show('lobby-screen');
       }
     });
   }
