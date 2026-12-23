@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neon Arcade</title>
+<title>Recreo</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,18 +16,23 @@
 
 <div id="app">
   <div class="screen" id="lobby-screen">
-    <header>
-      <h1 id="main-title">NEON ARCADE</h1>
-      <p id="main-subtitle">Portal de minijuegos retro · Multijugador online</p>
-    </header>
+    <div class="top-bar">
+      <div class="brand">
+        <h1 id="main-title">Recreo</h1>
+        <p id="main-subtitle">Juega con amigos · Salas en tiempo real</p>
+      </div>
+      <button id="name-chip" class="name-chip" title="Cambiar nombre">👤 Anónimo</button>
+    </div>
     <div class="lobby-grid">
       <div class="panel">
         <h2>🏠 Salas abiertas</h2>
         <div id="room-list"></div>
+        <h2>🔗 Unirse por código</h2>
+        <input id="code-input" placeholder="Ej: K7XMN2" maxlength="6" />
+        <button id="join-btn" class="btn btn-primary">Unirse</button>
       </div>
       <div class="panel">
         <h2>🎮 Crear sala</h2>
-        <input id="name-input" placeholder="Tu nombre" maxlength="16" />
         <label class="field-label">Juego</label>
         <select id="game-select"></select>
         <div id="game-stats" class="game-stats"></div>
@@ -37,10 +42,6 @@
         <select id="max-select"></select>
         <div id="options-area"></div>
         <button id="create-btn" class="btn btn-primary">Crear sala</button>
-
-        <h2>🔗 Unirse por código</h2>
-        <input id="code-input" placeholder="Ej: K7XMN2" maxlength="6" />
-        <button id="join-btn" class="btn btn-primary">Unirse</button>
       </div>
     </div>
   </div>
@@ -77,6 +78,17 @@
 
 <div id="gameover-root"></div>
 
+<!-- Modal de nombre -->
+<div id="name-modal" class="modal-overlay">
+  <div class="modal-content name-modal">
+    <h3>¿Cómo te llamas?</h3>
+    <p class="modal-sub">Tu nombre aparecerá en las salas y partidas</p>
+    <input type="text" id="name-modal-input" placeholder="Tu nombre" maxlength="16" />
+    <button id="name-modal-save" class="btn btn-primary">Continuar</button>
+  </div>
+</div>
+
+<!-- Modal de ayuda -->
 <div id="help-modal" class="modal-overlay hidden">
   <div class="modal-content">
     <button class="modal-close" id="help-close">✕</button>
