@@ -480,12 +480,12 @@ socket.on('game:chat', ({ fromId, fromName, message }) => {
 // ═══ Game start/end ═══
 socket.on('game:start', ({ game, mode, items, players, options }) => {
   const gameId = game || 'tetris';
-  activeGameId = gameId;
   const mod = window.GameModules[gameId];
   if (!mod) { toast('Juego no encontrado: ' + gameId, 'error'); return; }
   show('game-screen');
   $('game-chat-log').innerHTML = '';
   destroyGameModule();
+  activeGameId = gameId;
   currentGameModule = mod.mount({
     container: $('game-container'),
     socket, room: currentRoom, players, myId: socket.id,

@@ -105,7 +105,7 @@ io.on('connection', (socket) => {
     socket.data.roomCode = code; socket.data.clientId = clientId;
     cb({ ok: true, room: roomSummary(room) });
     broadcastRoom(code);
-    socket.to(code).emit('game:player-rejoined', { playerId: socket.id, name: player.name });
+    socket.to(code).emit('game:player-rejoined', { playerId: socket.id, previousId: playerKey, name: player.name });
   });
 
   socket.on('room:ready', (ready) => {
