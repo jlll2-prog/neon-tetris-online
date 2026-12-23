@@ -9,76 +9,109 @@
 <body>
 <div class="top-controls">
   <button id="mute-btn" title="Silenciar">🔊</button>
-  <button id="help-btn" title="Controles del juego">?</button>
+  <button id="help-btn" title="Controles">?</button>
   <button id="incognito-btn" title="Modo discreto">🕶️</button>
 </div>
 <div id="ping-display" class="ping-floating">--</div>
 
 <div id="app">
+  <!-- ═══ LOBBY ═══ -->
   <div class="screen" id="lobby-screen">
-    <div class="top-bar">
-      <div class="brand">
-        <h1 id="main-title">Recreo</h1>
-        <p id="main-subtitle">Juega con amigos · Salas en tiempo real</p>
-      </div>
-      <button id="name-chip" class="name-chip" title="Cambiar nombre">👤 Anónimo</button>
+    <div class="brand">
+      <h1 id="main-title">Recreo</h1>
+      <p id="main-subtitle">Juega con amigos · Salas en tiempo real</p>
+      <button id="name-chip" class="name-chip">👤 Anónimo</button>
     </div>
+
     <div class="lobby-grid">
-      <div class="panel">
-        <h2>🏠 Salas abiertas</h2>
-        <div id="room-list"></div>
-        <h2>🔗 Unirse por código</h2>
-        <input id="code-input" placeholder="Ej: K7XMN2" maxlength="6" />
-        <button id="join-btn" class="btn btn-primary">Unirse</button>
-      </div>
+      <!-- Crear sala -->
       <div class="panel">
         <h2>🎮 Crear sala</h2>
-        <label class="field-label">Juego</label>
-        <select id="game-select"></select>
+
+        <div class="field-label">Elige juego</div>
+        <div id="game-cards" class="game-cards"></div>
+        <select id="game-select" style="display:none"></select>
+
         <div id="game-stats" class="game-stats"></div>
-        <label class="field-label">Modo</label>
-        <select id="mode-select"></select>
-        <label class="field-label">Jugadores</label>
-        <select id="max-select"></select>
+
+        <div class="field-label">Modo</div>
+        <div id="mode-pills" class="pills"></div>
+        <select id="mode-select" style="display:none"></select>
+
+        <div class="field-label">Jugadores</div>
+        <div id="player-pills" class="pills"></div>
+        <select id="max-select" style="display:none"></select>
+
         <div id="options-area"></div>
+
         <button id="create-btn" class="btn btn-primary">Crear sala</button>
+      </div>
+
+      <!-- Unirse + Salas -->
+      <div class="right-col">
+        <div class="panel">
+          <h2>🔗 Unirse por código</h2>
+          <div class="join-row">
+            <input id="code-input" placeholder="K7XMN2" maxlength="6" class="code-input" />
+            <button id="join-btn" class="btn btn-primary btn-join">Entrar</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>🏠 Salas abiertas <span id="room-count-badge" class="count-badge">0</span></h2>
+          <div id="room-list"></div>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- ═══ ROOM ═══ -->
   <div class="screen hidden" id="room-screen">
     <div class="room-header">
-      <h2>Sala <span id="room-code">──────</span>
-        <button id="copy-code-btn" class="btn-copy" title="Copiar código">📋</button>
-      </h2>
-      <span id="room-mode-label">—</span>
+      <div class="room-game-badge">
+        <span id="room-game-icon" class="rgb-icon">🎮</span>
+        <span id="room-game-name" class="rgb-name">Juego</span>
+        <span class="rgb-sep">·</span>
+        <span id="room-mode-label" class="rgb-mode">Modo</span>
+      </div>
+      <div class="room-code-block">
+        <span class="rcb-label">CÓDIGO</span>
+        <span id="room-code" class="rcb-code">──────</span>
+        <button id="copy-code-btn" class="rcb-copy" title="Copiar código">📋</button>
+      </div>
     </div>
-    <div id="room-players"></div>
+
+    <div class="section-label">JUGADORES <span id="room-count-label" class="count-badge">0/0</span></div>
+    <div id="room-players" class="players-list"></div>
     <div id="room-hint" class="room-hint"></div>
+
+    <div class="section-label">💬 Chat</div>
     <div class="room-chat-log" id="room-chat-log"></div>
     <div class="room-chat-input">
       <input id="room-chat-input" placeholder="Escribe un mensaje..." maxlength="200" />
-      <button id="room-chat-send" class="btn btn-small">Enviar</button>
+      <button id="room-chat-send" class="btn-send">Enviar</button>
     </div>
+
     <div class="room-actions">
       <button id="ready-btn" class="btn btn-primary">MARCAR LISTO</button>
       <button id="leave-btn" class="btn btn-ghost">Salir</button>
     </div>
   </div>
 
+  <!-- ═══ GAME ═══ -->
   <div class="screen hidden" id="game-screen">
     <div id="game-container"></div>
     <div class="game-chat-log" id="game-chat-log"></div>
     <div class="game-chat-input">
       <input id="game-chat-input" placeholder="Mensaje (Enter)" maxlength="200" />
-      <button id="game-chat-send" class="btn btn-small">Enviar</button>
+      <button id="game-chat-send" class="btn-send">Enviar</button>
     </div>
   </div>
 </div>
 
 <div id="gameover-root"></div>
 
-<!-- Modal de nombre -->
+<!-- Name modal -->
 <div id="name-modal" class="modal-overlay">
   <div class="modal-content name-modal">
     <h3>¿Cómo te llamas?</h3>
@@ -88,7 +121,7 @@
   </div>
 </div>
 
-<!-- Modal de ayuda -->
+<!-- Help modal -->
 <div id="help-modal" class="modal-overlay hidden">
   <div class="modal-content">
     <button class="modal-close" id="help-close">✕</button>
