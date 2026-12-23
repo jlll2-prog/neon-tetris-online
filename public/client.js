@@ -8,10 +8,10 @@ let currentGameModule = null;
 let activeGameId = null;
 let disconnected = false;
 
-let CLIENT_ID = localStorage.getItem('portalClientId');
+let CLIENT_ID = sessionStorage.getItem('portalClientId');
 if (!CLIENT_ID) {
   CLIENT_ID = 'c_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-  localStorage.setItem('portalClientId', CLIENT_ID);
+  sessionStorage.setItem('portalClientId', CLIENT_ID);
 }
 
 const params = new URLSearchParams(location.search);
@@ -21,18 +21,46 @@ if (params.get('mobile') === '1') IS_MOBILE = true;
 if (params.get('mobile') === '0') IS_MOBILE = false;
 document.body.classList.toggle('mobile-device', IS_MOBILE);
 
-// Audio init en primer gesto
 document.addEventListener('pointerdown', () => {
   if (window.PortalAudio) window.PortalAudio.init();
 }, { once: true });
 
-// Nombre persistente
-const savedName = localStorage.getItem('portalName') || '';
-if (savedName) $('name-input').value = savedName;
-$('name-input').addEventListener('input', () => {
-  localStorage.setItem('portalName', $('name-input').value);
-});
+// ═══ Nombre de usuario ═══
+function getUserName() {
+  return sessionStorage.getItem('portalName') || 'Anónimo';
+}
+function updateNameChip() {
+  const chip = $('name-chip');
+  if (chip) chip.textContent = '👤 ' + getUserName();
+}
 
+// Modal de nombre
+const nameModal = $('name-modal');
+const nameInput = $('name-modal-input');
+const nameSave = $('name-modal-save');
+
+function openNameModal() {
+  nameInput.value = sessionStorage.getItem('portalName') || '';
+  nameModal.classList.remove('hidden');
+  setTimeout(() => nameInput.focus(), 80);
+}
+function closeNameModal() {
+  nameModal.classList.add('hidden');
+}
+function saveName() {
+  const v = nameInput.value.trim();
+  if (!v) { nameInput.focus(); return; }
+  sessionStorage.setItem('portalName', v);
+  closeNameModal();
+  updateNameChip();
+}
+nameSave.onclick = saveName;
+nameInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); saveName(); }
+});
+$('name-chip').onclick = openNameModal;
+
+// ═══ Utilidades ═══
 function show(id) {
   const current = document.querySelector('.screen:not(.hidden)');
   if (current && current.id === id) return;
@@ -60,11 +88,11 @@ function applyIncognito(on) {
   INCOGNITO = !!on;
   document.body.classList.toggle('incognito', INCOGNITO);
   localStorage.setItem('incognito', INCOGNITO ? '1' : '0');
-  document.title = INCOGNITO ? 'Documento sin título - Word' : 'Neon Arcade';
+  document.title = INCOGNITO ? 'Documento sin título - Word' : 'Recreo';
   const title = $('main-title');
-  if (title) title.textContent = INCOGNITO ? 'Documento sin título' : 'NEON ARCADE';
+  if (title) title.textContent = INCOGNITO ? 'Documento sin título' : 'Recreo';
   const sub = $('main-subtitle');
-  if (sub) sub.textContent = INCOGNITO ? 'Hoja de cálculo · 3 columnas' : 'Portal de minijuegos retro · Multijugador online';
+  if (sub) sub.textContent = INCOGNITO ? 'Hoja de cálculo · 3 columnas' : 'Juega con amigos · Salas en tiempo real';
   const btn = $('incognito-btn');
   btn.textContent = INCOGNITO ? '☀' : '🕶️';
   btn.title = INCOGNITO ? 'Volver al modo normal' : 'Modo discreto';
@@ -84,7 +112,7 @@ $('mute-btn').onclick = () => {
   if (!window.PortalAudio.isMuted()) window.PortalAudio.beep(660, 0.05, 'sine', 0.05);
 };
 
-// Help modal
+// Help
 $('help-btn').onclick = () => {
   const gameId = activeGameId || $('game-select').value;
   const game = window.GameModules[gameId];
@@ -101,7 +129,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('help-modal').classList.contains('hidden')) $('help-modal').classList.add('hidden');
 });
 
-// Stats por juego
+// Stats
 function getGameStats(gameId) {
   try {
     const raw = localStorage.getItem('portalStats_' + gameId);
@@ -137,11 +165,8 @@ setInterval(() => {
   });
 }, 2000);
 
-// Heartbeat para mantener viva la conexión WebSocket (evita cortes de Fly Proxy)
 setInterval(() => {
-  if (socket.connected) {
-    socket.emit('ping-check', () => {});
-  }
+  if (socket.connected) socket.emit('ping-check', () => {});
 }, 30000);
 
 // Reconnection
@@ -160,8 +185,7 @@ socket.on('connect', () => {
         toast('Reconectado', 'success');
       } else {
         toast('No se pudo reconectar. Volviendo al lobby...', 'error');
-        currentRoom = null;
-        isReady = false;
+        currentRoom = null; isReady = false;
         destroyGameModule();
         show('lobby-screen');
       }
@@ -184,7 +208,6 @@ function refreshModeAndOptions() {
   const gameId = $('game-select').value;
   const game = window.GameModules[gameId];
   if (!game) return;
-
   const modeSel = $('mode-select');
   modeSel.innerHTML = game.modes.map(m =>
     `<option value="${m.id}">${m.name}</option>`
@@ -212,19 +235,15 @@ function refreshMaxPlayers() {
   const gameId = $('game-select').value;
   const game = window.GameModules[gameId];
   if (!game) return;
-
   const modeId = $('mode-select').value;
   const mode = game.modes.find(m => m.id === modeId);
   if (!mode) return;
-
   const maxSel = $('max-select');
   const options = [];
   for (let n = mode.minPlayers; n <= mode.maxPlayers; n++) {
     options.push(`<option value="${n}">${n} jugadores</option>`);
   }
   maxSel.innerHTML = options.join('');
-
-  // En Battle Royale por defecto 4, pero podrás elegir 2, 3 o 4
   maxSel.value = String(mode.maxPlayers);
 }
 
@@ -304,7 +323,7 @@ $('copy-code-btn').onclick = () => {
 };
 
 $('create-btn').onclick = () => {
-  const name = $('name-input').value.trim() || 'Anónimo';
+  const name = getUserName();
   const game = $('game-select').value;
   const mode = $('mode-select').value;
   const maxPlayers = parseInt($('max-select').value);
@@ -323,7 +342,7 @@ $('join-btn').onclick = () => {
   joinRoom(code);
 };
 function joinRoom(code) {
-  const name = $('name-input').value.trim() || 'Anónimo';
+  const name = getUserName();
   socket.emit('room:join', { code, name, clientId: CLIENT_ID }, res => {
     if (!res.ok) return toast(res.error, 'error');
     enterRoom(res.room);
@@ -459,6 +478,9 @@ function hideGameOverOverlay() {
   if (ov) ov.remove();
 }
 
+// ═══ Init ═══
 updateCreatePanel();
 updateMuteButton();
+updateNameChip();
 applyIncognito(localStorage.getItem('incognito') === '1');
+openNameModal();
