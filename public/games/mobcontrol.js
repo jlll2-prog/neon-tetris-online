@@ -1,643 +1,295 @@
 (() => {
 window.GameModules = window.GameModules || {};
 
-const W = 420, H = 620;
-const CANNON_Y = H - 60;
-const BASE_Y = 90;
-const BASE_W = 160, BASE_H = 70;
-const MAX_HP = 150;
-const FIRE_RATE = 0.14;
-const UNIT_SPEED = 150;
-
-const GATE_TYPES = [
-  { op: 'mul', val: 2, color: '#22c55e', label: '×2' },
-  { op: 'mul', val: 3, color: '#22c55e', label: '×3' },
-  { op: 'add', val: 1, color: '#3b82f6', label: '+1' },
-  { op: 'add', val: 2, color: '#3b82f6', label: '+2' },
-  { op: 'div', val: 2, color: '#f43f5e', label: '÷2' },
+const W = 420, H = 620, HOR = 70, BOT = 560, HALF = 190, MAX_HP = 100;
+const SENDS = [
+  { key: '1', name: 'Horda ×25', cost: 30, type: 1, n: 25 },
+  { key: '2', name: 'Gigantes ×2', cost: 60, type: 2, n: 2 },
 ];
+const A = () => window.PortalAudio || { beep() {} };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
 
-function isIncognito() { return document.body.classList.contains('incognito'); }
-function bgColor() { return isIncognito() ? '#ffffff' : '#0a0e1a'; }
-function A() { return window.PortalAudio || { beep() {} }; }
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// z: 0 = tu línea, 1 = horizonte. x: -1..1 = ancho de la carretera
+function project(x, z) {
+  const s = 1 / (1 + z * 1.8), far = 1 / 2.8;
+  return { x: W / 2 + x * HALF * s, y: HOR + (BOT - HOR) * (s - far) / (1 - far), s };
 }
 
 window.GameModules.mobcontrol = {
   id: 'mobcontrol',
   name: 'Mob Control',
   icon: '🎯',
-  description: 'Mueve el cañón, atraviesa puertas y destruye la base',
+  description: 'Frena la horda, mejora tus cañones y manda tropas al rival',
   modes: [
     { id: 'duel', name: '⚔️ Duelo 1v1', minPlayers: 2, maxPlayers: 2 },
     { id: 'royale', name: '👑 Battle Royale', minPlayers: 2, maxPlayers: 4 },
   ],
   options: [],
   controls: [
-    { key: '← → / A D', desc: 'Mover cañón' },
-    { key: 'Espacio / clic', desc: 'Disparar (mantener)' },
-    { key: 'P / Esc', desc: 'Pausa' },
+    { key: '← → / A D / arrastrar', desc: 'Mover cañones (disparan solos)' },
+    { key: '1 / 2', desc: 'Enviar horda o gigantes' },
+    { key: 'Tocar un rival', desc: 'Elegir objetivo' },
   ],
 
-  mount(ctx) {
-    const { container, socket, players, myId, mode, callbacks } = ctx;
-    const myIdx = players.findIndex(p => p.id === myId);
-    const me = players[myIdx];
-    const opps = players.filter(p => p.id !== myId);
-    const roomCode = ctx.room?.code || 'AAAAAA';
-
-    if (!document.getElementById('mc-style')) {
-      const st = document.createElement('style');
-      st.id = 'mc-style';
-      st.textContent = `
-        .mc-hp-bar { width:100%; height:12px; background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.1); border-radius:6px; overflow:hidden; margin-bottom:6px; }
-        .mc-hp-fill { height:100%; width:100%; background:linear-gradient(90deg,#22c55e,#f59e0b); transition:width 0.15s; }
-        body.incognito .mc-hp-bar { background:#eee; border-color:#ccc; }
-        body.incognito .mc-hp-fill { background:#666; }
-        .mc-opp { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:10px; margin-bottom:8px; cursor:pointer; transition:all 0.15s; }
-        .mc-opp.targeted { border-color:#3b82f6; box-shadow:0 0 18px rgba(59,130,246,0.3); }
-        .mc-opp.dead { opacity:0.4; }
-        .mc-opp-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-        .mc-opp-dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
-        .mc-opp-name { font-weight:700; font-size:13px; flex:1; color:var(--text,#e8ecf2); }
-        .mc-opp-hp-num { font-size:12px; color:#8b94a3; font-weight:700; }
-        .mc-opp-hpbar { height:8px; background:rgba(0,0,0,0.4); border-radius:4px; overflow:hidden; }
-        .mc-opp-hpfill { height:100%; background:#22c55e; transition:width 0.15s; }
-        body.incognito .mc-opp { background:#fff; border-color:#ddd; }
-        body.incognito .mc-opp-name { color:#333; }
-        body.incognito .mc-opp-hpbar { background:#eee; }
-        body.incognito .mc-opp-hpfill { background:#666; }
-      `;
-      document.head.appendChild(st);
-    }
+  mount({ container, socket, players, myId, callbacks }) {
+    const opps = {};
+    players.filter(p => p.id !== myId).forEach(p => opps[p.id] = { name: p.name, hp: MAX_HP, dead: false });
+    let target = Object.keys(opps)[0];
 
     container.innerHTML = `
-      <div class="game-layout">
-        <aside class="side-panel">
-          <div class="side-block stats-block">
-            <div class="stat-row"><span>HP BASE</span><span id="mc-myhp">${MAX_HP}</span></div>
-          </div>
-          <div class="side-block" style="width:100%">
-            <div class="side-label">TU BASE</div>
-            <div class="mc-hp-bar"><div class="mc-hp-fill" id="mc-myhpbar"></div></div>
-          </div>
-          <button id="mc-pause-btn" class="btn-pause-side">⏸ Pausa</button>
-        </aside>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:100%">
+        <div class="mc-opps" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center"></div>
+        <canvas width="${W}" height="${H}" style="width:min(100%,420px,42vh);min-width:260px;touch-action:none;border-radius:12px"></canvas>
+        <div class="mc-send" style="display:flex;gap:8px"></div>
+      </div>`;
+    const cv = container.querySelector('canvas'), g = cv.getContext('2d');
+    const oppsEl = container.querySelector('.mc-opps'), sendEl = container.querySelector('.mc-send');
+    const btnCss = 'padding:10px 14px;border-radius:10px;border:2px solid #3b82f6;background:#132042;color:#fff;font-weight:700;cursor:pointer';
 
-        <div class="board-wrap">
-          <div class="board-title"><span>${escapeHtml(me.name)}</span></div>
-          <div class="board-canvas-wrap" id="mc-canvas-wrap">
-            <canvas id="mc-canvas"></canvas>
-            <div id="mc-countdown" class="countdown-overlay hidden"></div>
-            <div id="mc-reconnect" class="reconnect-overlay hidden">
-              <div><div class="reconnect-spinner"></div><div class="reconnect-text">RECONECTANDO...</div></div>
-            </div>
-            <div id="mc-pause" class="pause-overlay hidden">
-              <div><div class="pause-title">⏸ PAUSA</div><div class="pause-hint">Pulsa P para continuar</div></div>
-            </div>
-            <div id="mc-eliminated" class="eliminated-overlay hidden">💀 BASE DESTRUIDA</div>
-          </div>
-          <div id="mc-target-row" class="target-row"></div>
-          <div class="my-controls-hint desktop-hint">← → mover cañón · Espacio/clic disparar · P pausa</div>
-          <div class="my-controls-hint mobile-hint">Mantén 🔥 para disparar · desliza para mover</div>
-          <div id="mc-mobile" class="mobile-controls" style="grid-template-columns:1fr 1fr">
-            <button id="mc-btn-left" class="mbtn">◀</button>
-            <button id="mc-btn-fire" class="mbtn">🔥</button>
-            <button id="mc-btn-right" class="mbtn">▶</button>
-          </div>
-        </div>
-
-        <div class="opponents-wrap" id="mc-opponents" style="width:210px"></div>
-      </div>
-    `;
-
-    const $ = id => document.getElementById(id);
-    const canvas = $('mc-canvas');
-    canvas.width = W; canvas.height = H;
-    const cctx = canvas.getContext('2d');
-
-    // ═══ State ═══
-    let myHP = MAX_HP;
-    let myCannonX = W / 2;
-    let myUnits = [];
-    let enemyUnits = [];
-    let bullets = [];
-    let particles = [];
-    let popups = [];
-    let shootCooldown = 0;
-    let running = true;
-    let dead = false;
-    let paused = false;
-    let disconnected = false;
-    let gameOverShown = false;
-    let phase = 'countdown';
-    let countdownTimer = 100;
-    let countdownStep = 0;
-    let lastTime = performance.now();
-    let lastStateSent = 0;
-    let keys = {};
-    let shooting = false;
-    let leftPressed = false, rightPressed = false;
-
-    const oppsState = {};
-    players.forEach((p, i) => {
-      if (i === myIdx) return;
-      oppsState[p.id] = { idx: i, name: p.name, hp: MAX_HP, dead: false };
-    });
-
-    // Generate gates deterministically from room code
-    function hashCode(s) {
-      let h = 2166136261;
-      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-      return h >>> 0;
+    function button(parent, onClick) {
+      const b = document.createElement('button');
+      b.style.cssText = btnCss;
+      b.onclick = onClick;
+      parent.appendChild(b);
+      return b;
     }
-    function seededRand(seed) {
-      let s = seed;
-      return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s = Math.imul(s ^ (s >>> 13), 3266489909); return ((s ^ (s >>> 16)) >>> 0) / 4294967296; };
-    }
+    for (const id in opps) opps[id].el = button(oppsEl, () => { if (!opps[id].dead) { target = id; paintUI(); } });
+    const sendBtns = SENDS.map(s => button(sendEl, () => send(s)));
 
-    const rows = 5;
-    const gates = [];
-    for (let r = 0; r < rows; r++) {
-      const rand = seededRand(hashCode(`${roomCode}:row:${r}`));
-      const rowGates = [];
-      const cols = 3;
-      for (let c = 0; c < cols; c++) {
-        const t = GATE_TYPES[Math.floor(rand() * GATE_TYPES.length)];
-        rowGates.push({
-          col: c,
-          x: (W / (cols + 1)) * (c + 1),
-          y: 160 + r * 75,
-          type: t,
-        });
+    let x = 0, hp = MAX_HP, energy = 0, cannons = 1, rate = 0.22, kills = 0;
+    let time = 0, fireT = 0, waveT = 1, barrelT = 3, gateT = 6, netT = 0;
+    let units = [], foes = [], barrels = [], gates = [];
+    let over = false, paused = false, last = performance.now(), raf, msg = '', msgT = 0;
+    const keys = {};
+
+    function say(t) { msg = t; msgT = 2; }
+
+    function paintUI() {
+      for (const id in opps) {
+        const o = opps[id];
+        o.el.textContent = `${id === target ? '🎯 ' : ''}${o.name} ${o.dead ? '💀' : '❤️' + Math.ceil(o.hp)}`;
+        o.el.style.borderColor = id === target ? '#f43f5e' : '#334155';
+        o.el.style.opacity = o.dead ? 0.4 : 1;
       }
-      gates.push(rowGates);
-    }
-
-    // ═══ Helpers ═══
-    function shake(t, m) { shakeTime = Math.max(shakeTime, t); shakeMag = Math.max(shakeMag, m); }
-    let shakeTime = 0, shakeMag = 0;
-
-    function burst(x, y, color, n) {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const sp = 60 + Math.random() * 160;
-        particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0.4 + Math.random() * 0.3, maxLife: 0.7, size: 3 + Math.random() * 4, color });
-      }
-    }
-    function popup(text, x, y, color) {
-      popups.push({ text, x, y, life: 0.9, maxLife: 0.9, vy: -50, color });
-    }
-
-    function applyGate(value, gateType) {
-      if (gateType.op === 'mul') return Math.floor(value * gateType.val);
-      if (gateType.op === 'add') return value + gateType.val;
-      if (gateType.op === 'div') return Math.max(0, Math.floor(value / gateType.val));
-      return value;
-    }
-
-    function spawnUnit(x, y, value, color, isEnemy) {
-      const units = isEnemy ? enemyUnits : myUnits;
-      units.push({
-        x, y, value, color,
-        vy: -UNIT_SPEED,
-        passedRows: new Set(),
+      SENDS.forEach((s, i) => {
+        sendBtns[i].textContent = `[${s.key}] ${s.name} · ⚡${s.cost}`;
+        sendBtns[i].style.opacity = energy >= s.cost ? 1 : 0.4;
       });
     }
 
-    function fire() {
-      if (!running || phase !== 'playing' || paused || dead) return;
-      if (shootCooldown > 0) return;
-      shootCooldown = FIRE_RATE;
-      spawnUnit(myCannonX, CANNON_Y - 18, 1, isIncognito() ? '#444' : '#3b82f6', false);
-      A().beep(600, 0.04, 'square', 0.04);
-    }
-
-    function enemyFire() {
-      // Enemy base periodically spawns red units
-      if (!running || phase !== 'playing' || paused) return;
-      const x = W / 2 + (Math.random() - 0.5) * 80;
-      spawnUnit(x, BASE_Y + BASE_H / 2, 1, isIncognito() ? '#888' : '#f43f5e', true);
-    }
-
-    function takeBaseDamage(amount) {
-      if (dead) return;
-      myHP = Math.max(0, myHP - amount);
-      $('mc-myhp').textContent = Math.max(0, Math.round(myHP));
-      $('mc-myhpbar').style.width = (myHP / MAX_HP * 100) + '%';
-      shake(0.15, 6);
-      A().beep(200, 0.15, 'sawtooth', 0.06);
-      burst(W / 2, CANNON_Y, isIncognito() ? '#666' : '#f43f5e', 12);
-      popup('−' + amount, W / 2, CANNON_Y - 30, '#f43f5e');
-      sendState(true);
-      if (myHP <= 0) finish(false);
-    }
-
-    function damageOpponent(amount) {
-      const target = opps.find(o => !oppsState[o.id]?.dead) || opps[0];
+    function send(s) {
+      if (over || paused || energy < s.cost) return;
+      if (!opps[target] || opps[target].dead) target = Object.keys(opps).find(id => !opps[id].dead);
       if (!target) return;
-      socket.emit('game:garbage', { lines: amount, targetId: target.id });
-      popup('+' + amount, W / 2, BASE_Y + BASE_H / 2, '#f59e0b');
+      energy -= s.cost;
+      // Reutiliza el canal "garbage": lines = cantidad, holes = tipo de tropa
+      socket.emit('game:garbage', { targetId: target, lines: s.n, holes: s.type });
+      say(`Tropas enviadas a ${opps[target].name}`);
+      A().beep(660, 0.12);
+      paintUI();
     }
 
-    function sendState(force = false) {
-      if (!force && !running) return;
-      const now = performance.now();
-      if (!force && now - lastStateSent < 180) return;
-      lastStateSent = now;
-      socket.emit('game:state', {
-        hp: Math.round(myHP),
-        dead,
-        units: myUnits.map(u => ({ x: Math.round(u.x), y: Math.round(u.y), value: u.value })),
-      });
+    function spawnFoe(type, sent) {
+      const big = type === 2;
+      foes.push({ x: rnd(-0.85, big ? 0.3 : 0.4), z: rnd(1, 1.15), big, sent,
+        hp: big ? 30 : 1, v: big ? 0.07 : rnd(0.11, 0.15) });
     }
 
-    // ═══ Update ═══
     function update(dt) {
-      if (countdownTimer > 0) {
-        countdownTimer -= dt * 1000;
-        if (countdownTimer <= 0) {
-          countdownStep++;
-          const el = $('mc-countdown');
-          if (countdownStep <= 3) {
-            el.textContent = String(4 - countdownStep);
-            el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
-            A().beep(660, 0.1, 'sine', 0.05);
-            countdownTimer = 700;
-          } else if (countdownStep === 4) {
-            el.textContent = '¡YA!';
-            el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
-            A().beep(990, 0.15, 'sine', 0.06);
-            countdownTimer = 500;
-          } else {
-            el.classList.add('hidden');
-            phase = 'playing';
-            lastTime = performance.now();
+      time += dt; msgT -= dt;
+      const dir = (keys.arrowright || keys.d ? 1 : 0) - (keys.arrowleft || keys.a ? 1 : 0);
+      x = clamp(x + dir * 1.8 * dt, -0.85, 0.85);
+      energy = Math.min(100, energy + 2 * dt);
+
+      if ((fireT -= dt) <= 0) {
+        fireT = rate;
+        for (let i = 0; i < cannons; i++)
+          units.push({ x: x + (i - (cannons - 1) / 2) * 0.11, z: 0.03, used: new Set() });
+      }
+      if ((waveT -= dt) <= 0) {
+        waveT = 2.2;
+        const n = Math.min(40, 5 + Math.floor(time / 6));
+        for (let i = 0; i < n; i++) spawnFoe(1);
+        if (time > 45 && Math.random() < time / 400) spawnFoe(2);
+      }
+      if ((barrelT -= dt) <= 0) {
+        barrelT = 7;
+        const hpB = Math.round(12 + time / 3);
+        barrels.push({ x: 0.72, z: 1, hp: hpB, gun: cannons < 5 && Math.random() < 0.6 });
+      }
+      if ((gateT -= dt) <= 0) {
+        gateT = 9;
+        gates.push({ x: rnd(-0.65, 0.2), z: 0.8, m: Math.random() < 0.3 ? 3 : 2 });
+      }
+
+      const born = [];
+      for (const u of units) {
+        u.z += 0.7 * dt;
+        for (const gt of gates) {
+          if (!u.used.has(gt) && Math.abs(u.z - gt.z) < 0.03 && Math.abs(u.x - gt.x) < 0.25) {
+            u.used.add(gt);
+            for (let i = 1; i < gt.m; i++)
+              born.push({ x: u.x + rnd(-0.08, 0.08), z: u.z, used: new Set(u.used) });
           }
         }
-        return;
-      }
-      if (!running) return;
-
-      if (shootCooldown > 0) shootCooldown = Math.max(0, shootCooldown - dt);
-
-      // Cannon movement
-      let dir = 0;
-      if (keys['ArrowLeft'] || keys['a'] || keys['A'] || leftPressed) dir -= 1;
-      if (keys['ArrowRight'] || keys['d'] || keys['D'] || rightPressed) dir += 1;
-      if (dir !== 0) {
-        myCannonX += dir * 280 * dt;
-        myCannonX = Math.max(30, Math.min(W - 30, myCannonX));
-      }
-
-      if ((shooting || keys[' ']) && shootCooldown <= 0) fire();
-
-      // My units
-      for (let i = myUnits.length - 1; i >= 0; i--) {
-        const u = myUnits[i];
-        u.y += u.vy * dt;
-        // Check gates
-        for (let r = 0; r < rows; r++) {
-          if (u.passedRows.has(r)) continue;
-          const gy = 160 + r * 75;
-          if (u.y <= gy + 20 && u.y >= gy - 20) {
-            // Find nearest gate in this row
-            let nearest = null, bestDist = Infinity;
-            for (const g of gates[r]) {
-              const d = Math.abs(u.x - g.x);
-              if (d < bestDist) { bestDist = d; nearest = g; }
-            }
-            if (nearest && bestDist < 55) {
-              u.value = applyGate(u.value, nearest.type);
-              u.passedRows.add(r);
-              popup(nearest.type.label, u.x, u.y, nearest.type.color);
-              A().beep(nearest.type.op === 'div' ? 320 : 720, 0.05, 'sine', 0.04);
-            }
+        const b = barrels.find(b => b.hp > 0 && Math.abs(u.z - b.z) < 0.05 && Math.abs(u.x - b.x) < 0.2);
+        if (b) {
+          u.dead = true;
+          if (--b.hp <= 0) {
+            if (b.gun && cannons < 5) { cannons++; say('¡Cañón extra!'); }
+            else { rate = Math.max(0.09, rate * 0.85); say('¡Más cadencia!'); }
+            A().beep(880, 0.15);
+          }
+          continue;
+        }
+        const f = foes.find(f => f.hp > 0 && Math.abs(u.z - f.z) < 0.035 &&
+          Math.abs(u.x - f.x) < (f.big ? 0.18 : 0.07));
+        if (f) {
+          u.dead = true;
+          if (--f.hp <= 0) {
+            kills++;
+            // Las tropas enviadas no dan energía, para evitar bucles infinitos
+            if (!f.sent) energy = Math.min(100, energy + (f.big ? 10 : 1));
           }
         }
-        // Hit base
-        if (u.y <= BASE_Y + BASE_H / 2 + 20) {
-          damageOpponent(u.value);
-          burst(u.x, BASE_Y + BASE_H / 2, u.color, 8);
-          myUnits.splice(i, 1);
-        }
       }
+      units = units.concat(born).filter(u => !u.dead && u.z < 1.1).slice(-260);
 
-      // Enemy units
-      for (let i = enemyUnits.length - 1; i >= 0; i--) {
-        const u = enemyUnits[i];
-        u.y += UNIT_SPEED * 0.7 * dt;
-        if (u.y >= CANNON_Y) {
-          takeBaseDamage(u.value * 2);
-          enemyUnits.splice(i, 1);
-        }
+      for (const f of foes) {
+        f.z -= f.v * dt;
+        if (f.hp > 0 && f.z <= 0) { hp -= f.big ? 15 : 1; f.hp = 0; A().beep(120, 0.05); }
       }
+      foes = foes.filter(f => f.hp > 0).slice(-250);
+      barrels.forEach(b => b.z -= 0.09 * dt);
+      barrels = barrels.filter(b => b.hp > 0 && b.z > 0);
+      gates.forEach(gt => gt.z -= 0.045 * dt);
+      gates = gates.filter(gt => gt.z > 0.08);
 
-      // Enemy spawn timer
-      enemySpawnTimer -= dt;
-      if (enemySpawnTimer <= 0) {
-        enemyFire();
-        enemySpawnTimer = 1.8 + Math.random() * 1.2;
+      if (hp <= 0) {
+        hp = 0; over = true;
+        say('Base destruida');
+        socket.emit('game:state', { hp: 0 });
+        socket.emit('game:over');
       }
-
-      // Send state
-      sendState();
-    }
-    let enemySpawnTimer = 2.0;
-
-    function animate(dt) {
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt;
-        if (p.life <= 0) particles.splice(i, 1);
-      }
-      for (let i = popups.length - 1; i >= 0; i--) {
-        const p = popups[i];
-        p.y += p.vy * dt; p.life -= dt;
-        if (p.life <= 0) popups.splice(i, 1);
-      }
-      if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+      if ((netT -= dt) <= 0) { netT = 0.25; socket.emit('game:state', { hp }); paintUI(); }
     }
 
-    // ═══ Render ═══
-    function render() {
-      cctx.clearRect(0, 0, W, H);
-      cctx.fillStyle = bgColor();
-      cctx.fillRect(0, 0, W, H);
+    function circle(px, py, r, color) {
+      g.fillStyle = color; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
+    }
+    function mob(o, color, light, size) {
+      const p = project(o.x, o.z), r = size * p.s;
+      circle(p.x, p.y - r, r, color);
+      circle(p.x, p.y - r * 2.2, r * 0.65, light);
+    }
+    function label(t, px, py, size) {
+      g.font = `900 ${size}px system-ui,sans-serif`; g.textAlign = 'center';
+      g.lineWidth = 4; g.strokeStyle = '#000'; g.strokeText(t, px, py);
+      g.fillStyle = '#fff'; g.fillText(t, px, py);
+    }
+    function quad(x1, x2, z1, z2, color) {
+      const pts = [project(x1, z1), project(x2, z1), project(x2, z2), project(x1, z2)];
+      g.fillStyle = color; g.beginPath();
+      pts.forEach(p => g.lineTo(p.x, p.y)); g.fill();
+    }
 
-      let ox = 0, oy = 0;
-      if (shakeTime > 0) {
-        const m = shakeMag * Math.min(1, shakeTime / 0.25);
-        ox = (Math.random() - 0.5) * m;
-        oy = (Math.random() - 0.5) * m;
+    function draw() {
+      g.fillStyle = '#0a0e1a'; g.fillRect(0, 0, W, H);
+      quad(-1.12, 1.12, -0.1, 1.2, '#94a3b8');
+      quad(-1, 1, -0.1, 1.2, '#252a36');
+      for (let z = 1.1 - (time * 0.15) % 0.2; z > 0; z -= 0.2) quad(0.48, 0.51, z, z + 0.09, '#fff');
+
+      for (const gt of gates) {
+        const a = project(gt.x - 0.25, gt.z), b = project(gt.x + 0.25, gt.z), h = 55 * a.s;
+        g.fillStyle = 'rgba(56,189,248,.45)'; g.fillRect(a.x, a.y - h, b.x - a.x, h);
+        label('×' + gt.m, (a.x + b.x) / 2, a.y - h / 3, 34 * a.s);
       }
-      cctx.save();
-      cctx.translate(ox, oy);
-
-      // Base enemiga arriba
-      cctx.fillStyle = isIncognito() ? '#aaa' : '#f43f5e';
-      cctx.fillRect(W / 2 - BASE_W / 2, BASE_Y - BASE_H / 2, BASE_W, BASE_H);
-      cctx.fillStyle = isIncognito() ? '#fff' : '#0a0e1a';
-      cctx.font = 'bold 18px Inter, sans-serif';
-      cctx.textAlign = 'center';
-      cctx.textBaseline = 'middle';
-      cctx.fillText('BASE ENEMIGA', W / 2, BASE_Y);
-
-      // Gates
-      for (let r = 0; r < rows; r++) {
-        for (const g of gates[r]) {
-          cctx.fillStyle = g.type.color;
-          cctx.fillRect(g.x - 38, g.y - 18, 76, 36);
-          cctx.fillStyle = '#ffffff';
-          cctx.font = 'bold 18px Inter, sans-serif';
-          cctx.fillText(g.type.label, g.x, g.y + 1);
-        }
+      // De lejos a cerca para que se solapen bien
+      const all = [...foes, ...units.map(u => ({ ...u, mine: true })), ...barrels].sort((a, b) => b.z - a.z);
+      for (const o of all) {
+        if (o.gun !== undefined) {
+          const p = project(o.x, o.z), s = 70 * p.s;
+          g.fillStyle = '#f59e0b'; g.fillRect(p.x - s / 2, p.y - s, s, s);
+          label(o.hp, p.x, p.y - s * 0.3, 32 * p.s);
+          label(o.gun ? '🔫' : '⚡', p.x, p.y - s - 6, 30 * p.s);
+        } else if (o.mine) mob(o, '#2563eb', '#7dd3fc', 8);
+        else mob(o, o.sent ? '#9333ea' : '#dc2626', o.sent ? '#d8b4fe' : '#fb7185', o.big ? 28 : 10);
       }
-
-      // Enemy units
-      for (const u of enemyUnits) {
-        cctx.fillStyle = u.color;
-        cctx.beginPath();
-        cctx.arc(u.x, u.y, 8 + Math.min(14, u.value * 0.3), 0, Math.PI * 2);
-        cctx.fill();
-        cctx.fillStyle = '#ffffff';
-        cctx.font = 'bold 12px Inter, sans-serif';
-        cctx.fillText(String(u.value), u.x, u.y + 1);
-      }
-
-      // My units
-      for (const u of myUnits) {
-        cctx.fillStyle = u.color;
-        cctx.beginPath();
-        cctx.arc(u.x, u.y, 8 + Math.min(14, u.value * 0.3), 0, Math.PI * 2);
-        cctx.fill();
-        cctx.fillStyle = '#ffffff';
-        cctx.font = 'bold 12px Inter, sans-serif';
-        cctx.fillText(String(u.value), u.x, u.y + 1);
+      for (let i = 0; i < cannons; i++) {
+        const p = project(x + (i - (cannons - 1) / 2) * 0.11, 0);
+        circle(p.x, p.y + 8, 17, '#22c55e');
+        circle(p.x, p.y + 6, 13, '#1e3a8a');
+        g.fillStyle = '#38bdf8'; g.fillRect(p.x - 7, p.y - 26, 14, 32);
       }
 
-      // Cannon
-      cctx.fillStyle = isIncognito() ? '#555' : '#3b82f6';
-      cctx.fillRect(myCannonX - 18, CANNON_Y - 14, 36, 28);
-      cctx.fillRect(myCannonX - 6, CANNON_Y - 32, 12, 20);
-
-      // Particles
-      for (const p of particles) {
-        const alpha = Math.max(0, p.life / p.maxLife);
-        cctx.globalAlpha = alpha;
-        cctx.fillStyle = p.color;
-        cctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-      }
-      cctx.globalAlpha = 1;
-
-      // Popups
-      cctx.font = 'bold 18px Inter, sans-serif';
-      cctx.textAlign = 'center';
-      cctx.textBaseline = 'middle';
-      for (const p of popups) {
-        const alpha = Math.max(0, p.life / p.maxLife);
-        cctx.globalAlpha = alpha;
-        cctx.fillStyle = p.color;
-        cctx.fillText(p.text, p.x, p.y);
-      }
-      cctx.globalAlpha = 1;
-
-      cctx.restore();
+      g.fillStyle = '#000'; g.fillRect(12, 12, W - 24, 34);
+      g.fillStyle = '#22c55e'; g.fillRect(14, 14, (W - 28) * hp / MAX_HP, 14);
+      g.fillStyle = '#facc15'; g.fillRect(14, 30, (W - 28) * energy / 100, 14);
+      label(`❤️ ${Math.ceil(hp)}`, 50, 26, 13);
+      label(`⚡ ${Math.floor(energy)}`, 50, 42, 13);
+      if (msgT > 0 || over) label(msg, W / 2, 200, 22);
     }
 
     function loop(now) {
-      if (!running) return;
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-      if (!paused && !disconnected) {
-        if (phase === 'playing' || phase === 'countdown') update(dt);
-      }
-      animate(dt);
-      render();
-      if (phase === 'playing' && now - lastStateSent > 180 && !paused && !disconnected) {
-        lastStateSent = now;
-        sendState(true);
-      }
-      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!over && !paused) update(dt);
+      draw();
+      raf = requestAnimationFrame(loop);
     }
 
-    function finish(won) {
-      if (mode === 'duel') {
-        if (!running && gameOverShown) return;
-        running = false;
-        phase = 'finished';
-        if (!won) { dead = true; $('mc-eliminated').classList.remove('hidden'); A().beep(200, 0.3, 'sawtooth', 0.08); }
-        sendState(true);
-        if (!won) socket.emit('game:over');
-        $('mc-countdown').classList.add('hidden');
-        if (!gameOverShown) { gameOverShown = true; callbacks.onGameOver(won, 0); }
-      } else {
-        if (won) {
-          if (!running && gameOverShown) return;
-          running = false;
-          phase = 'finished';
-          sendState(true);
-          $('mc-countdown').classList.add('hidden');
-          if (!gameOverShown) { gameOverShown = true; callbacks.onGameOver(true, 0); }
-        } else {
-          if (dead) return;
-          dead = true;
-          $('mc-eliminated').classList.remove('hidden');
-          socket.emit('game:over');
-          sendState(true);
-          callbacks.toast('💀 Base destruida. Esperando...', 'error');
-        }
-      }
+    const onKey = e => {
+      if (e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      keys[k] = e.type === 'keydown';
+      if (k.startsWith('arrow')) e.preventDefault();
+      const s = SENDS.find(s => s.key === k);
+      if (s && e.type === 'keydown' && !e.repeat) send(s);
+    };
+    const onPointer = e => {
+      if (over || (e.type === 'pointermove' && !e.buttons)) return;
+      const r = cv.getBoundingClientRect();
+      x = clamp(((e.clientX - r.left) / r.width * W - W / 2) / HALF, -0.85, 0.85);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    cv.addEventListener('pointerdown', onPointer);
+    cv.addEventListener('pointermove', onPointer);
+    paintUI();
+    raf = requestAnimationFrame(loop);
+
+    function kill(id) {
+      if (!opps[id]) return;
+      opps[id].dead = true;
+      if (target === id) target = Object.keys(opps).find(k => !opps[k].dead);
+      paintUI();
     }
-
-    function onOpponentUpdate(id, isDead) {
-      if (mode === 'duel' && isDead && running) {
-        callbacks.toast('¡Base enemiga destruida! Ganas', 'success');
-        finish(true);
-      } else if (mode === 'royale' && isDead) {
-        callbacks.toast(`💀 ${oppsState[id]?.name} eliminado`, 'info');
-      }
-    }
-
-    // ═══ Input ═══
-    function onKeyDown(e) {
-      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { togglePause(); return; }
-      keys[e.key] = true;
-      if (['ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
-    }
-    function onKeyUp(e) { keys[e.key] = false; }
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-
-    function bindHold(id, onDown, onUp) {
-      const btn = $(id); if (!btn) return;
-      const down = e => { e.preventDefault(); if (window.PortalAudio) window.PortalAudio.init(); onDown(); };
-      const up = e => { if (e) e.preventDefault(); onUp(); };
-      btn.onpointerdown = down; btn.onpointerup = up;
-      btn.onpointercancel = up; btn.onpointerleave = up;
-      btn.oncontextmenu = e => e.preventDefault();
-    }
-    bindHold('mc-btn-left', () => leftPressed = true, () => leftPressed = false);
-    bindHold('mc-btn-right', () => rightPressed = true, () => rightPressed = false);
-    bindHold('mc-btn-fire', () => shooting = true, () => shooting = false);
-
-    canvas.addEventListener('pointerdown', () => {
-      if (!running || phase !== 'playing' || paused) return;
-      if (window.PortalAudio) window.PortalAudio.init();
-      shooting = true;
-    });
-    window.addEventListener('pointerup', () => { shooting = false; });
-
-    function togglePause() {
-      if (!running || phase !== 'playing') return;
-      paused = !paused;
-      $('mc-pause').classList.toggle('hidden', !paused);
-      lastTime = performance.now();
-    }
-    $('mc-pause-btn').onclick = togglePause;
-
-    // Opponents panels
-    const oppWrap = $('mc-opponents');
-    players.forEach((p, i) => {
-      if (i === myIdx) return;
-      const el = document.createElement('div');
-      el.className = 'mc-opp';
-      el.dataset.idx = i;
-      el.innerHTML = `
-        <div class="mc-opp-head">
-          <div class="mc-opp-dot" style="background:${isIncognito() ? '#666' : '#f43f5e'}"></div>
-          <div class="mc-opp-name">${escapeHtml(p.name)}</div>
-          <div class="mc-opp-hp-num">${MAX_HP}</div>
-        </div>
-        <div class="mc-opp-hpbar"><div class="mc-opp-hpfill" style="width:100%"></div></div>
-      `;
-      oppWrap.appendChild(el);
-    });
-
-    function renderTargetRow() {
-      const row = $('mc-target-row');
-      if (!opps.length) { row.innerHTML = ''; return; }
-      row.innerHTML = `<span class="target-label">🎯 Objetivo:</span>` +
-        players.map((p, i) => {
-          if (i === myIdx) return '';
-          const isDead = oppsState[p.id]?.dead;
-          return `<button class="target-chip ${i === 0 ? 'selected' : ''} ${isDead ? 'dead' : ''}" data-idx="${i}" ${isDead ? 'disabled' : ''}>${escapeHtml(p.name)}</button>`;
-        }).join('');
-      row.querySelectorAll('button').forEach(b => b.onclick = () => {
-        row.querySelectorAll('.target-chip').forEach(x => x.classList.remove('selected'));
-        b.classList.add('selected');
-        document.querySelectorAll('.mc-opp').forEach(el => el.classList.toggle('targeted', parseInt(el.dataset.idx) === parseInt(b.dataset.idx)));
-      });
-    }
-    renderTargetRow();
-
-    // Init
-    $('mc-myhp').textContent = MAX_HP;
-    $('mc-myhpbar').style.width = '100%';
-    $('mc-countdown').classList.remove('hidden');
-    countdownStep = 0;
-    countdownTimer = 100;
-    phase = 'countdown';
-    lastTime = performance.now();
-    requestAnimationFrame(loop);
-    sendState(true);
 
     return {
-      destroy() {
-        running = false;
-        window.removeEventListener('keydown', onKeyDown);
-        window.removeEventListener('keyup', onKeyUp);
-      },
-      onEvent(ev, payload) {
-        if (ev === 'state') {
-          const o = oppsState[payload.playerId];
-          if (!o) return;
-          const wasDead = o.dead;
-          o.hp = payload.hp ?? MAX_HP;
-          o.dead = !!payload.dead;
-          const el = document.querySelector(`.mc-opp[data-idx="${o.idx}"]`);
-          if (el) {
-            el.querySelector('.mc-opp-hp-num').textContent = Math.max(0, Math.round(o.hp));
-            el.querySelector('.mc-opp-hpfill').style.width = (o.hp / MAX_HP * 100) + '%';
-            el.classList.toggle('dead', !!o.dead);
-          }
-          if (wasDead !== o.dead) onOpponentUpdate(payload.playerId, o.dead);
-        } else if (ev === 'garbage') {
-          if (payload.lines > 0) takeBaseDamage(payload.lines);
-        } else if (ev === 'opponent-over') {
-          const o = oppsState[payload.playerId];
-          if (o && !o.dead) {
-            o.dead = true;
-            onOpponentUpdate(payload.playerId, true);
-          }
-        } else if (ev === 'player-left') {
-          const o = oppsState[payload.playerId];
-          if (o && !o.dead) {
-            o.dead = true;
-            onOpponentUpdate(payload.playerId, true);
-          }
+      onEvent(ev, d) {
+        if (ev === 'state' && opps[d.playerId]) {
+          opps[d.playerId].hp = d.hp;
+          if (d.hp <= 0) kill(d.playerId);
+        } else if (ev === 'garbage' && !over) {
+          for (let i = 0; i < Math.min(d.lines, 40); i++) spawnFoe(d.holes, true);
+          say(`¡${opps[d.fromId]?.name || 'Un rival'} te ataca!`);
+          A().beep(200, 0.2, 'sawtooth');
+        } else if (ev === 'opponent-over' || ev === 'player-left') {
+          kill(d.playerId);
         } else if (ev === 'winner') {
-          const won = payload.playerId === myId;
-          running = false;
-          phase = 'finished';
-          if (!won) dead = true;
-          if (!gameOverShown) { gameOverShown = true; callbacks.onGameOver(won, 0); }
+          over = true;
+          callbacks.onGameOver(d.playerId === myId, kills);
         }
       },
-      onDisconnect() {
-        disconnected = true;
-        paused = true;
-        $('mc-reconnect').classList.remove('hidden');
-      },
-      onReconnect() {
-        disconnected = false;
-        paused = false;
-        $('mc-reconnect').classList.add('hidden');
-        lastTime = performance.now();
+      onDisconnect() { paused = true; say('Reconectando…'); },
+      onReconnect() { paused = false; msgT = 0; },
+      destroy() {
+        cancelAnimationFrame(raf);
+        window.removeEventListener('keydown', onKey);
+        window.removeEventListener('keyup', onKey);
       },
     };
-  }
+  },
 };
 })();
